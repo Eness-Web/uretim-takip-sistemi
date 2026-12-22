@@ -207,12 +207,12 @@ Her aşama tamamlanmadan sonrakine geçilmez.
 
 Her modülden sonra: birim, API, yetkilendirme, veritabanı işlemleri, offline senkronizasyon, SignalR bağlantı, hatalı giriş / hesap kilitleme ve veri bütünlüğü testleri. Mevcut iş kurallarının değişmediğini doğrulayan regresyon testleri hazırlanır. Derleme hataları ve kritik test hataları çözülmeden geliştirme tamamlanmış sayılmaz.
 
-## 16. Claude Code Çalışma ve Token Verimliliği
+## 16. Çalışma ve Token Verimliliği
 
 - Yalnızca ilgili dosyaları incele; projeyi baştan tarama; analiz edilmiş mimariyi tekrar açıklama.
 - Uzun plan ve rapor üretme; küçük bağımsız görevlerle ilerle; sonucu kısa bildir.
-- Kullanıcı istemedikçe kapsam dışı geliştirme, gereksiz refactoring yapma; çalışan kodu sırf güzel görünsün diye değiştirme.
-- Proje hafızası: kökte `CLAUDE.md`, durum için `docs/DEVELOPMENT_STATUS.md` (tamamlanan modüller, devam eden çalışmalar, son değişiklikler, bilinen hatalar, test/derleme durumu, sıradaki adım, önemli mimari kararlar). Her görev sonunda güncelle.
+- Kapsam dışı geliştirme, gereksiz refactoring yapma; çalışan kodu sırf güzel görünsün diye değiştirme.
+- Proje durumu: `docs/DEVELOPMENT_STATUS.md` (tamamlanan modüller, devam eden çalışmalar, son değişiklikler, bilinen hatalar, test/derleme durumu, sıradaki adım, önemli mimari kararlar). Her görev sonunda güncelle.
 - `bin`, `obj`, `node_modules`, `.git` klasörlerini gereksiz inceleme (gerekirse erişilebilir).
 - Değişiklikten önce: ilgili kodu incele, etkilenen alanları belirle, gereksiz dosyalara dokunma, mevcut mimariye uygun çözüm üret. Sonra derle ve test et.
 - Token tasarrufu için güvenlik, test veya veri bütünlüğünden ödün verme.

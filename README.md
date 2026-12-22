@@ -23,38 +23,9 @@ Fabrikadaki makinelerin üretimini, duruşlarını ve verimini takip eden web uy
 | ![Güvenlik](docs/ekranlar/guvenlik.png) | ![Tanklar](docs/ekranlar/tanklar.png) |
 
 ## Teknolojiler
-.NET 8, C#, Blazor (Interactive Server), Entity Framework Core, MySQL, ASP.NET Core Identity, Tailwind CSS, ClosedXML, xUnit, Docker, Caddy, GitHub Actions
+.NET 8, C#, Blazor (Interactive Server), Entity Framework Core, MySQL, ASP.NET Core Identity, Tailwind CSS, ClosedXML, xUnit, Docker
 
-## Yapı
-Bağımlılık yönü içeriye doğrudur; iş kuralları veritabanını ve ekranı bilmez.
-
-| Klasör | Görevi |
-|---|---|
-| `src/Mes.Domain` | Varlıklar ve temel kurallar |
-| `src/Mes.Application` | Arayüzler, veri modelleri, hesaplar |
-| `src/Mes.Infrastructure` | Veritabanı, kimlik, e-posta, Excel, sahte veri |
-| `src/Mes.Web` | Blazor ekranları |
-| `tests/Mes.Tests` | 156 otomatik test |
-
-## Güvenlik
-- Şifreler ASP.NET Core Identity ile hash'lenir; 5 hatalı denemede hesap 10 dakika kilitlenir, çok deneyen IP geçici engellenir.
-- Yetki ve erişim alanı her işlemde sunucuda denetlenir. Kod rol adı sormaz, yetki sorar.
-- Oturumlar sunucuda da tutulur ve uzaktan kapatılabilir. Çerezler `HttpOnly`, `Secure`, `SameSite=Strict`.
-- Content-Security-Policy açıktır; satır içi betik çalışmaz, sayfa başka siteye gömülemez.
-- Şifre ve anahtarlar repoda yoktur.
-
-## Çalıştırma
-Docker yeterli:
-
-```sh
-sh tools/create-env.sh
-docker compose up -d --build
-```
-
-Adres `https://localhost`. Sertifika bu bilgisayarda üretildiği için tarayıcı uyarı verir. Kullanıcı adı `yonetici`, şifresi `.env` dosyasındaki `SEED_ADMIN_PASSWORD`. Tablolar ve sahte veriler ilk açılışta kurulur. Ayrıntılar: [docs/YAYIN.md](docs/YAYIN.md)
-
-Testler: `dotnet test Mes.sln`
-
-## Bilinen sınırlar
-- Blazor Server sürekli bağlantı ister, çevrimdışı çalışmaz. Canlı yenileme tek sunucu içindir.
-- İki adımlı giriş, otomatik yedek ve bağımsız bir güvenlik testi yoktur.
+## Güvenlik öne çıkanları
+- Şifreler hash'lenir; hatalı denemede hesap kilidi ve IP engeli devrededir.
+- Yetki ve erişim alanı her işlemde sunucuda denetlenir: kod rol adına değil yetkiye bakar.
+- Oturumlar sunucuda tutulur ve uzaktan kapatılabilir; güvenli çerezler ve Content-Security-Policy kullanılır.

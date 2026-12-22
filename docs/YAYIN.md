@@ -39,4 +39,4 @@ Ayar yoksa raporlar kimseye gitmez, `/data/mail` klasörüne yazılır. Gerçek 
 
 ## Herkese açmadan önce
 - Ziyaretçiye verilecek kısıtlı demo hesabı belirlenecek.
-- Repo public olacaksa `CLAUDE.md` ve `docs` notları ayıklanacak.
+- Repo public olacaksa geliştirme notları (`docs`) ayıklanacak.
