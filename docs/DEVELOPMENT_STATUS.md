@@ -55,7 +55,7 @@ _Son güncelleme: 2026-12-22_
   - Geç kapanış: biten vardiyanın kapanışı 1 saat daha girilir ve düzeltilir (`ShiftSchedule.LateClosing`); o vardiyada start olmalı. Start ve duruş geçmiş vardiyaya yazılamaz.
   - Plan satırı haftalık (ayın 4 haftası; 4. hafta ay sonuna kadar) ya da günlüktür ve adet zorunludur. Hattın ay toplamı (haftalık + günlük) aylık hedefi aşamaz; hedef yoksa plan girilmez; hedef planın altına indirilemez.
   - Rapor alıcısı = kullanıcı + e-posta (kurumsal/kişisel). Herkese ayrı e-posta gider; içerik gönderim anındaki role (`reports.view`) ve erişim alanına göre süzülür. Kullanıcısı olmayan eski alıcıya, pasif ya da yetkisi alınmış kullanıcıya gitmez. Bir adres hata verirse diğerleri yine alır.
-  - Otomatik gönderim: Pazartesi 06:00 geçen hafta, ayın 1'i 06:00 geçen ay (`Reporting:SendHour`). Site o saatte kapalıysa açılınca gönderir. Sağlayıcı: Resend (SMTP ile).
+  - Raporlar elle gönderilir; otomatik gönderim kapalı (Enes'in kararı, 2026-12-22). Kod duruyor: `Reporting:SchedulerEnabled=true` → Pazartesi 06:00 geçen hafta, ayın 1'i 06:00 geçen ay. Sağlayıcı: Resend (SMTP ile).
   - E-posta düzeni: başlık kartı + hat başına kart (toplam duruş, toplam üretim, en sık nedenler, dönemin planı).
   - Tanklar: görme `tanks.view`, güncelleme `tanks.manage`; Roller ekranından yönetilir.
 - **Yayın paketi (2026-12-22):** `docker-compose.yml` = Caddy (HTTPS) + uygulama + MySQL; kurulum `docs/YAYIN.md`. Yayında migration açılışta uygulanır (`Database:MigrateOnStartup`), çerez anahtarları kalıcı klasörde (`DataProtection:KeysPath`). Şifreleri `tools/create-env.sh` üretir. GitHub Actions (`ci.yml`) her gönderimde testleri çalıştırır ve paketi temiz Linux'ta kurup dener (`tools/docker-smoke-test.sh`). Bu bilgisayarda Docker kurulu değil.

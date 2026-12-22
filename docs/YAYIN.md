@@ -15,7 +15,7 @@ Ayar yoksa raporlar kimseye gitmez, `/data/mail` klasörüne yazılır. Gerçek 
 - Gmail: 2 adımlı doğrulama açık olmalı; şifre olarak hesabın şifresi değil **uygulama şifresi** yazılır (boşluksuz).
 - 465 portu desteklenmez. Yönetim Merkezi → Rapor Alıcıları → "Deneme gönder" ile sına.
 - Geliştirme bilgisayarında: `powershell -ExecutionPolicy Bypass -File tools/smtp-ayarla.ps1` (kapatmak için `-Kapat`).
-- Gönderim açıkken zamanlanmış raporlar da kendiliğinden gider (Pazartesi ve ayın 1'i 06:00; kaçırılan son dönem ilk açılışta).
+- Raporlar elle gönderilir (Rapor Alıcıları → Haftalık / Aylık Gönder). Otomatik gönderim kapalıdır; istenirse `Reporting:SchedulerEnabled=true` (Pazartesi ve ayın 1'i 06:00).
 
 ## Güncelleme
 `git pull` ve `docker compose up -d --build`. Veriler ve oturumlar korunur. Öncesinde yedek al.
