@@ -71,5 +71,5 @@ _Son güncelleme: 2026-12-22_
 - Hat mühendisi ile silme, duruş kapatma formu ve vardiya dışı düzeltme yasağı testlerle doğrulandı (tarayıcıda denenmedi).
 
 ## Sıradaki adım
-- GitHub: yerel git reposu kuruldu (`main`), sırlar tarandı; private repo açılıp gönderilecek.
+- GitHub: private repo `Eness-Web/uretim-takip-sistemi` (`main`). Sırlar repoda yok (user-secrets).
 - Sonra: kayıt saklama/temizleme politikası, ya da talimattaki sıradaki madde. KPI en sona.
