@@ -35,6 +35,13 @@ services:
       Database__MigrateOnStartup: "true"
       DataProtection__KeysPath: /data/keys
       Email__PickupDirectory: /data/mail
+      # Pickup: dosyaya yazar. Smtp: gerçek gönderim (docs/YAYIN.md).
+      Email__Mode: ${EMAIL_MODE:-Pickup}
+      Email__From: ${EMAIL_FROM:-mes-demo@example.com}
+      Email__SmtpHost: ${SMTP_HOST:-}
+      Email__SmtpPort: ${SMTP_PORT:-587}
+      Email__SmtpUser: ${SMTP_USER:-}
+      Email__SmtpPassword: ${SMTP_PASSWORD:-}
       Security__TrustedProxies__0: 172.28.0.10 # sadece aşağıdaki Caddy
       Seed__Enabled: "true"
       Seed__FillHistory: ${SEED_FILL_HISTORY:-true}

@@ -5,9 +5,14 @@ namespace Mes.Application.Reporting;
 
 public sealed record EmailMessage(IReadOnlyList<string> To, string Subject, string HtmlBody);
 
+/// <summary>Gönderim durumu. IsLive false ise e-postalar klasöre yazılır, kimseye gitmez. Problem: eksik ayar.</summary>
+public sealed record EmailStatus(bool IsLive, string From, string? Problem);
+
 /// <summary>E-posta gönderimi. Geliştirmede dosyaya yazar (gerçek e-posta gitmez), yayında SMTP.</summary>
 public interface IEmailSender
 {
+    EmailStatus Status { get; }
+
     Task SendAsync(EmailMessage message, CancellationToken ct = default);
 }
 
@@ -27,6 +32,11 @@ public interface IReportEmailBuilder
 /// <summary>Raporları alıcılara gönderir ve kaydını tutar.</summary>
 public interface IReportMailer
 {
+    EmailStatus Status { get; }
+
+    /// <summary>Gönderen adresin kendisine kısa bir deneme e-postası yollar (SMTP ayarını sınamak için). Yetki: production.manage.</summary>
+    Task<OperationResult> SendTestAsync();
+
     /// <summary>Elle gönderim (yönetici paneli). Yetki: production.manage.</summary>
     Task<OperationResult> SendNowAsync(ReportPeriod period);
 

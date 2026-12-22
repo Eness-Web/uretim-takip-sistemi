@@ -9,6 +9,13 @@ Paket üç parçadan oluşur: `web` (Caddy, HTTPS), `app` (uygulama), `db` (MySQ
 4. `docker compose up -d --build` → tablolar ve sahte veriler ilk açılışta kendiliğinden kurulur.
 5. Kullanıcı adı `yonetici` ile gir (şifre `.env` → `SEED_ADMIN_PASSWORD`), şifreyi panelden değiştir.
 
+## E-posta (SMTP)
+Ayar yoksa raporlar kimseye gitmez, `/data/mail` klasörüne yazılır. Gerçek gönderim için `.env` dosyasına `EMAIL_MODE=Smtp`, `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASSWORD` ekle (örnek: `.env.example`), sonra `docker compose up -d`.
+- Gmail: 2 adımlı doğrulama açık olmalı; şifre olarak hesabın şifresi değil **uygulama şifresi** yazılır (boşluksuz).
+- 465 portu desteklenmez. Yönetim Merkezi → Rapor Alıcıları → "Deneme gönder" ile sına.
+- Geliştirme bilgisayarında: `powershell -ExecutionPolicy Bypass -File tools/smtp-ayarla.ps1` (kapatmak için `-Kapat`).
+- Gönderim açıkken zamanlanmış raporlar da kendiliğinden gider (Pazartesi ve ayın 1'i 07:00'den sonra; kaçırılan son dönem ilk açılışta).
+
 ## Güncelleme
 `git pull` ve `docker compose up -d --build`. Veriler ve oturumlar korunur. Öncesinde yedek al.
 

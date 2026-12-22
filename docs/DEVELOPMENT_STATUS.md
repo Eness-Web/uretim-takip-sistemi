@@ -75,7 +75,7 @@ _Son güncelleme: 2026-12-22_
 - Makine hesapları / erişim alanı / operatör kuralları (yukarıda). `IOperatorService.CancelClosingAsync` kaldırıldı; yerine `GetEditAsync`, `EditAsync`, `CancelAsync`. `EndDowntimeAsync` artık `DowntimeEndModel` alıyor.
 
 ## Bilinen eksikler / farklar
-- E-postalar geliştirmede gerçekten gitmez, `src/Mes.Web/App_Data/mail` klasörüne `.eml` yazılır (`Email:Mode=Pickup`). Gerçek gönderim için SMTP bilgisi gerekir (şifre user-secrets / ortam değişkeni).
+- E-postalar SMTP ayarı girilene kadar gerçekten gitmez, `src/Mes.Web/App_Data/mail` klasörüne `.eml` yazılır; ekran bunu söyler. Ayar: `tools/smtp-ayarla.ps1` (geliştirme) / `.env` (yayın, `docs/YAYIN.md`). Rapor Alıcıları'nda "Deneme gönder" var. Gerçek bir sunucuyla henüz denenmedi; testler sahte yerel SMTP sunucusuyla.
 - Plan ve hedef ekranı sadece içinde bulunulan ayı gösterir.
 - Yerel veritabanı boş başlıyor (Enes'in isteği, 2026-12-22): üretim, duruş, start, hedef ve plan kayıtları silindi; geliştirmede `Seed:FillHistory` kapalı. Yedek: `src/Mes.Web/App_Data/yedek/` (repoya girmez). Docker demosunda sahte geçmiş `SEED_FILL_HISTORY` ile açık kalır.
 - Talimattan kalanlar: bölüm yönetimi, kullanıcıya özel izin, sistem izleme paneli, SignalR, offline.
@@ -84,7 +84,7 @@ _Son güncelleme: 2026-12-22_
 - Eski giriş denemesi / güvenlik olayı / oturum kayıtları için saklama (temizleme) politikası henüz yok.
 
 ## Derleme / test
-- `dotnet build Mes.sln`: 0 hata. `dotnet test`: 148/148 başarılı (2026-12-22). Yönetim Merkezi (hedef, plan, alıcı, gönderim) ve geç kapanış, bellekte çalışan geçici bir kopyada tarayıcıyla denendi. Tarayıcıda iki ayrı oturumla (direktör + AMakine5) start → duruş → bitiş → kapanış aynı saniyede panoya yansıdı; mühendis hesabıyla silme denendi. Şifre öneri ekranı tarayıcıda denenmedi.
+- `dotnet build Mes.sln`: 0 hata. `dotnet test`: 152/152 başarılı (2026-12-22). Yönetim Merkezi (hedef, plan, alıcı, gönderim) ve geç kapanış, bellekte çalışan geçici bir kopyada tarayıcıyla denendi. Tarayıcıda iki ayrı oturumla (direktör + AMakine5) start → duruş → bitiş → kapanış aynı saniyede panoya yansıdı; mühendis hesabıyla silme denendi. Şifre öneri ekranı tarayıcıda denenmedi.
 - Tarayıcıda: giriş ekranında demo butonları yok; `AMakine1` panoda sadece A Hattı / Makine 1'i görüyor; `/production/machine/2` "Makine bulunamadı", `/operator?machine=2` erişilemiyor; `/operator` doğrudan Makine 1'e gidiyor; geçmişte "Düzelt" var, "Sil" yok.
 - Vardiya dışı düzeltme yasağı testlerle doğrulandı (tarayıcıda denenmedi).
 

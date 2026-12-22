@@ -167,6 +167,21 @@ public class PlanAndRecipientTests
     }
 
     [Fact]
+    public async Task TestMail_GoesToTheSender_OnlyWhenRealSendingIsOn()
+    {
+        Assert.True((await _bed.Mailer().SendTestAsync()).Succeeded);
+        Assert.Equal(["gonderen@test.local"], Assert.Single(_bed.Email.Sent).To);
+
+        _bed.Email.FailFor = "gonderen@test.local";
+        Assert.False((await _bed.Mailer().SendTestAsync()).Succeeded);
+
+        _bed.Email.FailFor = null;
+        _bed.Email.Status = new(false, "gonderen@test.local", null);
+        Assert.False((await _bed.Mailer().SendTestAsync()).Succeeded);
+        Assert.Single(_bed.Email.Sent);
+    }
+
+    [Fact]
     public async Task Tanks_ViewAndUpdate_DependOnRolePermissions()
     {
         int id;

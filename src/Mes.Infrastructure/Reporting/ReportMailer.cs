@@ -50,6 +50,34 @@ internal sealed class ReportMailer : IReportMailer
         _logger = logger;
     }
 
+    public EmailStatus Status => _email.Status;
+
+    public async Task<OperationResult> SendTestAsync()
+    {
+        var actor = await _guard.GetActorAsync();
+        if (!await _guard.HasAsync(actor, PermissionKeys.ProductionManage)) return OperationResult.Fail(PermissionGuard.DeniedMessage);
+
+        var status = _email.Status;
+        if (!status.IsLive) return OperationResult.Fail("Gerçek gönderim kapalı; önce SMTP ayarlarını girin.");
+        if (status.Problem is not null) return OperationResult.Fail(status.Problem);
+
+        try
+        {
+            await _email.SendAsync(new EmailMessage([status.From], "Üretim Takip Sistemi — deneme e-postası",
+                "<p>E-posta ayarları çalışıyor. Raporlar bu adresten gönderilecek.</p>"));
+        }
+        catch (Exception ex) when (ex is System.Net.Mail.SmtpException or IOException or InvalidOperationException)
+        {
+            _logger.LogError(ex, "Deneme e-postası gönderilemedi");
+            return OperationResult.Fail(ex.InnerException is System.Net.Sockets.SocketException
+                ? "SMTP sunucusuna bağlanılamadı. Sunucu adını ve portu kontrol edin."
+                : "SMTP sunucusu e-postayı kabul etmedi. Adresi ve uygulama şifresini kontrol edin.");
+        }
+
+        await _audit.LogAsync(new AuditEntry(AuditAction.ReportSent, "EmailTest", "smtp", actor.UserId, actor.UserName, new { status.From }));
+        return OperationResult.Ok();
+    }
+
     public async Task<OperationResult> SendNowAsync(ReportPeriod period)
     {
         // Elle gönderim oturumdaki kullanıcının yetkisini sorar; zamanlayıcı (SendScheduledAsync) guard'ı hiç çağırmaz.

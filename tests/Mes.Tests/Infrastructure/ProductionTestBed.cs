@@ -39,6 +39,8 @@ internal sealed class FakeEmailSender : IEmailSender
 {
     public List<EmailMessage> Sent { get; } = [];
 
+    public EmailStatus Status { get; set; } = new(true, "gonderen@test.local", null);
+
     /// <summary>Bu adrese gönderim hata verir.</summary>
     public string? FailFor { get; set; }
 
