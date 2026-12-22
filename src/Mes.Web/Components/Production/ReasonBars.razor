@@ -1,0 +1,26 @@
+@* Duruş nedenleri, süreye göre yatay çubuk. *@
+@if (Reasons.Count == 0)
+{
+    <p class="muted">Duruş yok.</p>
+}
+else
+{
+    var max = Math.Max(1, Reasons.Max(r => r.Minutes));
+    <div class="hbars">
+        @foreach (var r in Reasons.Take(Take))
+        {
+            <div class="hbar">
+                <span>@r.Reason <span class="muted">· @ProductionLabels.Category(r.Category) · @r.Count kez</span></span>
+                <strong>@ProductionLabels.Minutes(r.Minutes)</strong>
+                <div class="bar">
+                    <span style="width:@((r.Minutes / max * 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%; --bar-color:@(r.Category == DowntimeCategory.Planned ? "var(--text-muted)" : "var(--bad)")"></span>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ReasonTotal> Reasons { get; set; } = [];
+    [Parameter] public int Take { get; set; } = 8;
+}

@@ -1,0 +1,129 @@
+@page "/admin/roles/new"
+@page "/admin/roles/{Id:guid}"
+@attribute [Authorize(Policy = PermissionKeys.RolesView)]
+@rendermode InteractiveServer
+@using Mes.Application.Roles
+@inject IRoleService RoleService
+@inject IAuthorizationService Authz
+@inject NavigationManager Nav
+
+<PageTitle>@Title · @Branding.CompanyName</PageTitle>
+
+<div class="page-header">
+    <h1>@Title</h1>
+</div>
+
+@if (notFound)
+{
+    <div class="alert">Rol bulunamadı.</div>
+}
+else if (model is null)
+{
+    <p class="muted">Yükleniyor…</p>
+}
+else
+{
+    <section class="card form-card form-card--wide">
+        @if (errors.Count > 0)
+        {
+            <div class="alert" role="alert">
+                @foreach (var error in errors)
+                {
+                    <div>@error</div>
+                }
+            </div>
+        }
+
+        <EditForm Model="model" OnValidSubmit="SaveAsync" class="stack-form">
+            <DataAnnotationsValidator />
+
+            <label for="name">Rol adı</label>
+            <InputText id="name" @bind-Value="model.Name" disabled="@(!canManage)" />
+            <ValidationMessage For="() => model.Name" />
+
+            <label for="description">Açıklama</label>
+            <InputText id="description" @bind-Value="model.Description" disabled="@(!canManage)" />
+            <ValidationMessage For="() => model.Description" />
+
+            <div class="perm-groups">
+                @foreach (var group in permissions.GroupBy(p => p.Group))
+                {
+                    <fieldset class="role-list">
+                        <legend>@group.Key</legend>
+                        @foreach (var permission in group)
+                        {
+                            <label class="check" title="@permission.Key">
+                                <input type="checkbox"
+                                       checked="@model.PermissionKeys.Contains(permission.Key)"
+                                       disabled="@(!canManage)"
+                                       @onchange="e => Toggle(permission.Key, (bool)e.Value!)" />
+                                @permission.Name
+                            </label>
+                        }
+                    </fieldset>
+                }
+            </div>
+
+            <div class="form-actions">
+                @if (canManage)
+                {
+                    <button type="submit" class="btn btn-primary btn-inline" disabled="@saving">Kaydet</button>
+                }
+                <a class="btn btn-ghost" href="admin/roles">@(canManage ? "Vazgeç" : "Geri")</a>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private bool IsNew => Id is null;
+    private string Title => IsNew ? "Yeni rol" : canManage ? "Rolü düzenle" : "Rol";
+    private RoleEditModel? model;
+    private IReadOnlyList<PermissionItem> permissions = [];
+    private List<string> errors = [];
+    private bool canManage;
+    private bool notFound;
+    private bool saving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Sadece görüntüleme yetkisi olan kişi formu salt-okunur görür; asıl kontrol yine serviste.
+        var user = (await AuthState).User;
+        canManage = (await Authz.AuthorizeAsync(user, PermissionKeys.RolesManage)).Succeeded;
+
+        if (IsNew && !canManage)
+        {
+            notFound = true;
+            return;
+        }
+
+        permissions = await RoleService.GetPermissionsAsync();
+        model = IsNew ? new RoleEditModel() : await RoleService.GetForEditAsync(Id!.Value);
+        notFound = model is null;
+    }
+
+    private void Toggle(string key, bool selected)
+    {
+        if (selected) model!.PermissionKeys.Add(key);
+        else model!.PermissionKeys.Remove(key);
+    }
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        var result = IsNew ? await RoleService.CreateAsync(model!) : await RoleService.UpdateAsync(model!);
+        saving = false;
+
+        if (result.Succeeded)
+        {
+            Nav.NavigateTo("admin/roles?saved=true");
+            return;
+        }
+
+        errors = result.Errors.ToList();
+    }
+}

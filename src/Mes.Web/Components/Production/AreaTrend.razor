@@ -1,0 +1,39 @@
+@* Hat kartındaki 7 günlük verim eğrisi (eski uygulamadaki MiniLineChart'ın aynısı). Değerler 0-100. *@
+@{
+    const double w = 300, h = 100;
+    var data = Points.Where(p => p.Efficiency is not null).Select(p => Math.Clamp(p.Efficiency!.Value * 100, 0, 100)).ToList();
+    if (data.Count == 0) data = [100, 100, 100, 100, 100, 100, 100];
+    string F(double v) => v.ToString("0.##", Inv);
+    var pts = data.Count == 1
+        ? $"0,{F(h - data[0] / 100 * h)} {F(w)},{F(h - data[0] / 100 * h)}"
+        : string.Join(" ", data.Select((v, i) => $"{F((double)i / (data.Count - 1) * w)},{F(h - v / 100 * h)}"));
+    var areaPoints = $"0,{F(h)} {pts} {F(w)},{F(h)}";
+    var id = $"g-{Color.TrimStart('#')}";
+}
+<div>
+    <svg width="100%" height="@h" viewBox="0 0 @w @h" class="w-full">
+        <defs>
+            <linearGradient id="@id" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="@Color" stop-opacity="0.3" />
+                <stop offset="100%" stop-color="@Color" stop-opacity="0" />
+            </linearGradient>
+        </defs>
+        @foreach (var v in new[] { 25, 50, 75, 100 })
+        {
+            var y = h - v / 100.0 * h;
+            <g>
+                <line x1="0" y1="@F(y)" x2="@w" y2="@F(y)" stroke="#334155" stroke-width="0.5" stroke-dasharray="3,3" />
+                @((MarkupString)$"<text x=\"2\" y=\"{F(y - 2)}\" fill=\"#475569\" font-size=\"8\">{v}</text>")
+            </g>
+        }
+        <polyline points="@pts" fill="none" stroke="@Color" stroke-width="2" />
+        <polygon points="@areaPoints" fill="url(#@id)" />
+    </svg>
+</div>
+
+@code {
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    [Parameter, EditorRequired] public IReadOnlyList<DayEfficiency> Points { get; set; } = [];
+    [Parameter] public string Color { get; set; } = "#3b82f6";
+}

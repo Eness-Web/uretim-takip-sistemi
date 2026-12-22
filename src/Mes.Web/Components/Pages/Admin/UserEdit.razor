@@ -1,0 +1,217 @@
+﻿@page "/admin/users/new"
+@page "/admin/users/{Id:guid}/edit"
+@attribute [Authorize(Policy = PermissionKeys.UsersManage)]
+@rendermode InteractiveServer
+@using Mes.Application.Users
+@using Mes.Application.Authorization
+@using Mes.Application.Production
+@inject IUserService UserService
+@inject IUserAccessService Access
+@inject IPasswordGenerator Passwords
+@inject IProductionDashboardService Plant
+@inject NavigationManager Nav
+
+<PageTitle>@(IsNew ? "Yeni kullanıcı" : "Kullanıcıyı düzenle") · @Branding.CompanyName</PageTitle>
+
+<div class="page-header">
+    <h1>@(IsNew ? "Yeni kullanıcı" : "Kullanıcıyı düzenle")</h1>
+</div>
+
+@if (notFound)
+{
+    <div class="alert">Kullanıcı bulunamadı.</div>
+}
+else if (model is null)
+{
+    <p class="muted">Yükleniyor…</p>
+}
+else
+{
+    <section class="card form-card">
+        @if (errors.Count > 0)
+        {
+            <div class="alert" role="alert">
+                @foreach (var error in errors)
+                {
+                    <div>@error</div>
+                }
+            </div>
+        }
+
+        <EditForm Model="model" OnValidSubmit="SaveAsync" class="stack-form">
+            <DataAnnotationsValidator />
+
+            <label for="fullName">Ad soyad</label>
+            <InputText id="fullName" @bind-Value="model.FullName" />
+            <ValidationMessage For="() => model.FullName" />
+
+            <label for="email">E-posta</label>
+            <InputText id="email" @bind-Value="model.Email" autocomplete="off" />
+            <ValidationMessage For="() => model.Email" />
+
+            @if (IsNew)
+            {
+                <label for="password">Şifre</label>
+                <div class="inline-form">
+                    <InputText id="password" type="@(showPassword ? "text" : "password")" @bind-Value="model.Password" autocomplete="new-password" />
+                    <button type="button" class="btn btn-ghost" @onclick="Suggest">Güçlü şifre öner</button>
+                    <button type="button" class="btn btn-ghost" @onclick="() => showPassword = !showPassword">@(showPassword ? "Gizle" : "Göster")</button>
+                </div>
+                <small class="muted">En az 10 karakter; büyük harf, küçük harf ve rakam içermeli. Önerilen şifreyi kaydetmeden önce not alın.</small>
+            }
+
+            <fieldset class="role-list">
+                <legend>Roller</legend>
+                @foreach (var role in roles)
+                {
+                    <label class="check">
+                        <input type="checkbox"
+                               checked="@model.RoleIds.Contains(role.Id)"
+                               @onchange="e => ToggleRole(role.Id, (bool)e.Value!)" />
+                        @role.Name
+                    </label>
+                }
+            </fieldset>
+
+            @* Rol "ne yapabilir"i, erişim alanı "nerede"yi belirler (NAS'taki klasör izni gibi). *@
+            <fieldset class="role-list">
+                <legend>Görebileceği yer (erişim alanı)</legend>
+                <label class="check">
+                    <input type="checkbox" checked="@access.PlantWide" @onchange="e => access.PlantWide = (bool)e.Value!" />
+                    <strong>Tüm fabrika</strong> <span class="muted small">(yönetici, direktör)</span>
+                </label>
+
+                @if (!access.PlantWide)
+                {
+                    @foreach (var line in plant)
+                    {
+                        var wholeLine = access.LineIds.Contains(line.Line.Id);
+                        var open = wholeLine == false && (expanded.Contains(line.Line.Id) || line.Machines.Any(m => access.MachineIds.Contains(m.Id)));
+                        <label class="check">
+                            <input type="checkbox" checked="@wholeLine" @onchange="e => Toggle(access.LineIds, line.Line.Id, (bool)e.Value!)" />
+                            <strong>@line.Line.Name</strong> <span class="muted small">(hattın tamamı — ör. hat mühendisi)</span>
+                            @if (!wholeLine)
+                            {
+                                <button type="button" class="btn btn-ghost" @onclick="() => ToggleExpand(line.Line.Id)">@(open ? "Makineleri gizle" : "Tek makine seç")</button>
+                            }
+                        </label>
+                        @if (open)
+                        {
+                            <div style="margin-left:1.75rem">
+                                @foreach (var m in line.Machines)
+                                {
+                                    <label class="check">
+                                        <input type="checkbox" checked="@access.MachineIds.Contains(m.Id)"
+                                               @onchange="e => Toggle(access.MachineIds, m.Id, (bool)e.Value!)" />
+                                        @m.Name <span class="muted small">(sadece bu makine — ör. makine hesabı)</span>
+                                    </label>
+                                }
+                            </div>
+                        }
+                    }
+                }
+
+                @if (NothingSelected)
+                {
+                    <small class="muted">⚠ Hiçbir yer seçilmedi: kullanıcı hiçbir hat/makine verisini göremez.</small>
+                }
+            </fieldset>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary btn-inline" disabled="@saving">Kaydet</button>
+                <a class="btn btn-ghost" href="admin/users">Vazgeç</a>
+            </div>
+        </EditForm>
+    </section>
+}
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    private bool IsNew => Id is null;
+    private UserEditModel? model;
+    private IReadOnlyList<RoleOption> roles = [];
+    private List<string> errors = [];
+    private bool notFound;
+    private bool saving;
+    private UserAccessModel access = new();
+    private IReadOnlyList<LineMachines> plant = [];
+    private readonly HashSet<int> expanded = [];
+    private bool showPassword;
+
+    private bool NothingSelected => !access.PlantWide && access.LineIds.Count == 0 && access.MachineIds.Count == 0;
+
+    private void ToggleExpand(int lineId)
+    {
+        if (!expanded.Remove(lineId)) expanded.Add(lineId);
+    }
+
+    private void Suggest()
+    {
+        model!.Password = Passwords.Generate();
+        showPassword = true;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        roles = await UserService.GetRolesAsync();
+        plant = await Plant.GetTreeAsync();
+
+        if (IsNew)
+        {
+            model = new UserEditModel();
+        }
+        else
+        {
+            model = await UserService.GetForEditAsync(Id!.Value);
+            notFound = model is null;
+            if (!notFound)
+            {
+                access = await Access.GetModelAsync(Id.Value);
+            }
+        }
+    }
+
+    private static void Toggle(List<int> ids, int id, bool selected)
+    {
+        if (selected && !ids.Contains(id)) ids.Add(id);
+        if (!selected) ids.Remove(id);
+    }
+
+    private void ToggleRole(Guid roleId, bool selected)
+    {
+        if (selected && !model!.RoleIds.Contains(roleId)) model.RoleIds.Add(roleId);
+        if (!selected) model!.RoleIds.Remove(roleId);
+    }
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        try
+        {
+            var result = IsNew ? await UserService.CreateAsync(model!) : await UserService.UpdateAsync(model!);
+
+            // Kullanıcı kaydedildiyse (yeni kullanıcıda Id'yi servis doldurur) erişim alanı da aynı kayıtta yazılır.
+            if (result.Succeeded && model!.Id is { } userId)
+            {
+                result = await Access.SaveAsync(userId, access);
+                if (!result.Succeeded && IsNew)
+                {
+                    // Kullanıcı oluştu ama alan yazılamadı: düzenleme ekranına geç, hata orada görünsün.
+                    Nav.NavigateTo($"admin/users/{userId}/edit");
+                }
+            }
+
+            if (result.Succeeded)
+            {
+                Nav.NavigateTo("admin/users?saved=true");
+                return;
+            }
+
+            errors = result.Errors.ToList();
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

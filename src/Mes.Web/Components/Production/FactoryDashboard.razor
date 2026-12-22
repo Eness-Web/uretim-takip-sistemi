@@ -1,0 +1,250 @@
+@* Ana sayfa panosu (eski uygulamanın dashboard/page.tsx ekranının aynısı). *@
+@implements IAsyncDisposable
+@inject IProductionDashboardService Dashboard
+@inject ITankService Tanks
+@inject IAuthorizationService Authz
+@inject AuthenticationStateProvider AuthState
+@inject Mes.Application.Common.IPlantClock Clock
+
+<div class="space-y-6">
+    @* Tarih seçici *@
+    <div class="flex items-center justify-between bg-[#0f172a] p-4 rounded-2xl border border-slate-700">
+        <div>
+            <h1 class="text-xl font-bold text-slate-200">Fabrika Yönetim Sistemi</h1>
+            <p class="text-xs text-slate-600 mt-0.5">
+                Son güncelleme: @lastUpdated.ToString("HH:mm:ss")
+                <span class="ml-2 text-green-500">● Canlı</span>
+            </p>
+        </div>
+        <div class="flex items-center gap-2">
+            <button @onclick="LoadAsync" title="Yenile" class="w-8 h-8 bg-slate-800 hover:bg-slate-700 rounded-lg flex items-center justify-center transition-all">
+                <NavIcon Name="refresh" Class="w-4 h-4 text-slate-400" />
+            </button>
+            <button @onclick="() => GoTo(date.AddDays(-1))" class="w-8 h-8 bg-slate-800 hover:bg-slate-700 rounded-lg flex items-center justify-center transition-all" aria-label="Önceki gün">
+                <NavIcon Name="left" />
+            </button>
+            <label class="relative bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-300 cursor-pointer">
+                @Tw.Day(date)
+                <input type="date" value="@date.ToString("yyyy-MM-dd")" max="@Clock.Today.ToString("yyyy-MM-dd")" @onchange="OnDatePicked"
+                       onclick="try{this.showPicker()}catch(e){}" class="absolute inset-0 opacity-0 cursor-pointer w-full" aria-label="Tarih seç" />
+            </label>
+            <button @onclick="() => GoTo(date.AddDays(1))" disabled="@(date >= Clock.Today)" class="w-8 h-8 bg-slate-800 hover:bg-slate-700 rounded-lg flex items-center justify-center transition-all disabled:opacity-30" aria-label="Sonraki gün">
+                <NavIcon Name="right" />
+            </button>
+        </div>
+    </div>
+
+    @if (data is not null)
+    {
+        @* Hat kartları *@
+        <div class="grid grid-cols-4 gap-4">
+            @foreach (var line in data.Lines)
+            {
+                var eff = (line.Efficiency ?? 0) * 100;
+                <div role="button" tabindex="0" @onclick="() => OpenDetail(line, date)"
+                     class="bg-[#0f172a] border border-slate-700 rounded-2xl p-5 text-left transition-all w-full hover:[border-color:var(--c)]" style="--c:@line.Color">
+                    <h3 class="font-black text-sm mb-1" style="color:@line.Color">@line.Name.ToUpper(ProductionLabels.Tr)</h3>
+                    <p class="text-slate-400 text-xs mb-4">Günlük Verimlilik — @date.ToString("d MMMM yyyy", ProductionLabels.Tr)</p>
+                    <div class="flex items-center gap-4 mb-4">
+                        <p class="text-5xl font-black" style="color:@line.Color">%@Math.Round(eff)</p>
+                        <CircleGauge Value="eff" Color="@line.Color" />
+                    </div>
+                    <AreaTrend Points="line.Week" Color="@line.Color" />
+                    <div class="mt-4 space-y-1.5">
+                        @foreach (var m in line.Machines)
+                        {
+                            <a href="production/machine/@m.Id" @onclick:stopPropagation="true"
+                               class="flex items-center justify-between rounded-lg px-3 py-2 border transition-all hover:opacity-80 @Tw.RowStyle(m.State)">
+                                <div class="flex items-center gap-2">
+                                    <div class="w-2 h-2 rounded-full shrink-0 @Tw.Dot(m.State)"></div>
+                                    <span class="text-xs font-semibold text-slate-300">@m.Name</span>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-xs font-black text-slate-400">@Tw.Pct(m.Efficiency ?? 0)</span>
+                                    <span class="text-xs font-black @Tw.StatusColor(m.State)">@Tw.StatusText(m.State)</span>
+                                </div>
+                            </a>
+                        }
+                    </div>
+                    <p class="text-xs mt-3 font-semibold text-center" style="color:@line.Color">→ Detay için tıklayın</p>
+                </div>
+            }
+
+            @* Tanklar *@
+            @if (tanks is not null)
+            {
+                <div class="bg-[#0f172a] border border-slate-700 rounded-2xl p-5">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="font-black text-sm text-blue-400">TANK DOLULUK ORANLARI</h3>
+                        <a href="tanks" class="text-xs text-slate-500 hover:text-blue-400 transition-all">Güncelle →</a>
+                    </div>
+                    <div class="space-y-4">
+                        @foreach (var tank in tanks)
+                        {
+                            var color = Tw.TankColor(tank.FillRatio);
+                            var isN2 = tank.Gas == GasType.Nitrogen;
+                            <div class="flex items-start gap-3">
+                                <div class="w-10 h-10 rounded-lg flex items-center justify-center text-xs font-black border shrink-0 @(isN2 ? "bg-green-900/30 border-green-700 text-green-400" : "bg-blue-900/30 border-blue-700 text-blue-400")">
+                                    @ProductionLabels.Gas(tank.Gas)
+                                </div>
+                                <div class="flex-1 min-w-0">
+                                    <div class="flex justify-between items-center">
+                                        <p class="text-xs font-bold text-slate-300">@tank.Name</p>
+                                        <p class="text-lg font-black" style="color:@color">@Tw.Pct(tank.FillRatio)</p>
+                                    </div>
+                                    <p class="text-slate-500 text-xs">Kapasite: @Tw.Kg(tank.CapacityKg) KG</p>
+                                    <div class="w-full bg-slate-700 rounded-full h-2 mt-1">
+                                        <div class="h-2 rounded-full transition-all" style="@Tw.Width(tank.FillRatio);background-color:@color"></div>
+                                    </div>
+                                    <p class="text-slate-500 text-xs mt-0.5">@Tw.Kg(tank.CurrentKg) / @Tw.Kg(tank.CapacityKg) KG | @tank.PressureBar.ToString("0.#", ProductionLabels.Tr) bar</p>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+
+        @* Alt tablolar: her hat için aktif günler verimlilik raporu *@
+        <div class="grid grid-cols-3 gap-4">
+            @foreach (var line in data.Lines)
+            {
+                weeks.TryGetValue(line.LineId, out var week);
+                <div class="bg-[#0f172a] border border-slate-700 rounded-2xl p-5">
+                    <h3 class="text-xs font-black mb-4" style="color:@line.Color">@line.Name.ToUpper(ProductionLabels.Tr) — AKTİF GÜNLER VERİMLİLİK RAPORU</h3>
+                    @if (week is { Days.Count: > 0 })
+                    {
+                        <table class="w-full text-xs">
+                            <thead>
+                                <tr class="border-b border-slate-700 text-slate-500">
+                                    <th class="text-left p-2 font-semibold">TARİH</th>
+                                    @foreach (var m in line.Machines)
+                                    {
+                                        <th class="text-center p-2 font-semibold">@m.Name.ToUpper(ProductionLabels.Tr)</th>
+                                    }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var row in week.Days)
+                                {
+                                    <tr @onclick="() => OpenDetail(line, row.Date)" class="border-b border-slate-800 hover:bg-slate-700/40 cursor-pointer transition-all">
+                                        <td class="p-2 text-slate-400 whitespace-nowrap">@Tw.Day(row.Date)</td>
+                                        @foreach (var m in line.Machines)
+                                        {
+                                            var v = row.Machines.FirstOrDefault(x => x.Id == m.Id)?.Efficiency;
+                                            <td class="p-2 text-center font-black @Tw.EffText(v)">@(v is null ? "—" : Tw.Pct(v))</td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                    else
+                    {
+                        <div class="flex items-center justify-center h-32 text-slate-600 italic">Henüz makine start kaydı bulunmuyor.</div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@if (loading)
+{
+    <div class="fixed inset-0 bg-black/50 flex items-center justify-center z-40">
+        <div class="bg-slate-800 rounded-2xl p-6 text-white font-bold">Yükleniyor...</div>
+    </div>
+}
+
+@if (detail is not null)
+{
+    <LineWeekModal LineId="detail.LineId" Name="@detail.Name" Color="@detail.Color" Date="detailDate" OnClose="() => detail = null" />
+}
+
+@code {
+    private DateOnly date;
+    private DailyDashboard? data;
+    private readonly Dictionary<int, LineWeekDetail> weeks = [];
+    private IReadOnlyList<TankItem>? tanks;
+    private bool canSeeTanks;
+    private bool loading = true;
+    private DateTime lastUpdated = DateTime.Now;
+    private LineDashboard? detail;
+    private DateOnly detailDate;
+    private readonly CancellationTokenSource cts = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        date = Clock.Today;
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        canSeeTanks = (await Authz.AuthorizeAsync(user, PermissionKeys.TanksView)).Succeeded;
+        await LoadAsync();
+        _ = AutoRefreshAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        data = await Dashboard.GetDailyAsync(date);
+        weeks.Clear();
+        foreach (var line in data.Lines)
+        {
+            weeks[line.LineId] = await Dashboard.GetLineWeekAsync(line.LineId, date);
+        }
+
+        tanks = canSeeTanks ? await Tanks.GetAllAsync() : null;
+        lastUpdated = Clock.LocalNow;
+        loading = false;
+    }
+
+    private async Task GoTo(DateOnly target)
+    {
+        if (target > Clock.Today) return;
+        date = target;
+        loading = true;
+        await LoadAsync();
+    }
+
+    private async Task OnDatePicked(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", out var d))
+        {
+            await GoTo(d);
+        }
+    }
+
+    private void OpenDetail(LineDashboard line, DateOnly day)
+    {
+        detailDate = day;
+        detail = line;
+    }
+
+    /// <summary>Bugünü gösterirken 30 saniyede bir yenile (eski uygulamadaki canlı güncellemenin karşılığı).</summary>
+    private async Task AutoRefreshAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cts.Token))
+            {
+                if (date == Clock.Today && detail is null)
+                {
+                    await InvokeAsync(async () =>
+                    {
+                        await LoadAsync();
+                        StateHasChanged();
+                    });
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        cts.Cancel();
+        cts.Dispose();
+        return ValueTask.CompletedTask;
+    }
+}

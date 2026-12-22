@@ -1,0 +1,516 @@
+@page "/management"
+@attribute [Authorize(Policy = PermissionKeys.ProductionManage)]
+@rendermode InteractiveServer
+@inject IProductionSettingsService Settings
+@inject Mes.Application.Reporting.IReportMailer Mailer
+@inject Mes.Application.Common.IPlantClock Clock
+
+<PageTitle>Yönetim Merkezi · @Branding.CompanyName</PageTitle>
+
+@if (loading)
+{
+    <div class="flex items-center justify-center h-64 text-slate-400">Yükleniyor...</div>
+}
+else
+{
+    <div class="-mx-6 -mt-6 border-b border-slate-800 px-6 py-4">
+        <h2 class="text-xl font-black flex items-center gap-2"><NavIcon Name="building" Class="w-5 h-5 text-blue-400" /> Yönetim Merkezi</h2>
+    </div>
+
+    @* Sekmeler *@
+    <div class="pt-4 flex gap-2">
+        <button @onclick='() => tab = "hedefler"' class="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all @(tab == "hedefler" ? "bg-blue-600 text-white" : "bg-[#0f172a] text-slate-400 hover:text-white border border-slate-700")">
+            <NavIcon Name="target" /> Üretim Hedefleri &amp; Plan
+        </button>
+        <button @onclick='() => tab = "alicilar"' class="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all @(tab == "alicilar" ? "bg-blue-600 text-white" : "bg-[#0f172a] text-slate-400 hover:text-white border border-slate-700")">
+            <NavIcon Name="mail" /> Rapor Alıcıları
+        </button>
+    </div>
+
+    <div class="pt-6 space-y-6">
+        @if (tab == "hedefler")
+        {
+            @* Aylık Hedefler *@
+            <div class="bg-[#0f172a] border border-slate-700 rounded-2xl p-6">
+                <div class="flex items-center gap-2 mb-4">
+                    <NavIcon Name="target" Class="w-5 h-5 text-lime-400" />
+                    <h3 class="font-black text-slate-200">Aylık Üretim Hedefleri</h3>
+                    <span class="text-xs text-slate-500">(@month.ToString("MMMM yyyy", ProductionLabels.Tr))</span>
+                </div>
+                <div class="grid grid-cols-3 gap-4">
+                    @foreach (var t in targets)
+                    {
+                        <div>
+                            <label for="target-@t.LineId" class="text-xs text-slate-500 mb-2 flex items-center gap-1">
+                                <span class="w-2 h-2 rounded-full inline-block" style="background:@t.Color"></span> @t.LineName (adet/ay)
+                            </label>
+                            <input id="target-@t.LineId" type="text" inputmode="numeric" value="@TargetText(t.LineId)" @oninput="e => OnTargetInput(t.LineId, e)"
+                                   class="w-full bg-slate-800 border border-slate-600 text-white font-black px-4 py-3 rounded-xl outline-none text-lg" />
+                        </div>
+                    }
+                </div>
+                <button @onclick="SaveTargetsAsync" disabled="@busy" class="w-full mt-4 py-3 bg-lime-600 hover:bg-lime-500 text-white font-black rounded-xl transition-all disabled:opacity-50">
+                    @(busy ? "Kaydediliyor..." : "Hedefleri Kaydet")
+                </button>
+            </div>
+
+            @* Üretim Planı *@
+            <div class="bg-[#0f172a] border border-slate-700 rounded-2xl p-6">
+                <div class="flex items-center justify-between mb-6">
+                    <div class="flex items-center gap-2">
+                        <NavIcon Name="calendar" Class="w-5 h-5 text-orange-400" />
+                        <h3 class="font-black text-slate-200">Aylık Üretim Planı</h3>
+                        <span class="text-xs text-slate-500">(maile otomatik eklenir)</span>
+                    </div>
+                    <button @onclick="ToggleAdd" class="flex items-center gap-2 px-4 py-2 bg-orange-700 hover:bg-orange-600 rounded-xl text-sm font-bold transition-all">
+                        <NavIcon Name="@(adding ? "close" : "plus")" /> @(adding ? "İptal" : "Yeni Ekle")
+                    </button>
+                </div>
+
+                @* Yeni plan ekleme formu *@
+                @if (adding)
+                {
+                    <div class="bg-slate-800/50 border border-orange-700/50 rounded-xl p-4 mb-6 space-y-3">
+                        <h4 class="text-sm font-bold text-orange-400">Yeni Plan Ekle</h4>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label for="np-line" class="text-xs text-slate-500 mb-1 block">Hat</label>
+                                <select id="np-line" @bind="newPlan.LineId" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm">
+                                    @foreach (var l in lines)
+                                    {
+                                        <option value="@l.Id">@l.Name.ToUpper(ProductionLabels.Tr)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div>
+                                <label for="np-week" class="text-xs text-slate-500 mb-1 block">Hafta</label>
+                                <select id="np-week" @bind="newPlan.WeekNumber" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm">
+                                    @for (var w = 1; w <= 4; w++)
+                                    {
+                                        <option value="@w">@w. Hafta</option>
+                                    }
+                                </select>
+                            </div>
+                        </div>
+                        <div>
+                            <label for="np-product" class="text-xs text-slate-500 mb-1 block">Ürün Adı</label>
+                            <input id="np-product" @bind="newPlan.ProductName" maxlength="100" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm" />
+                        </div>
+                        <div>
+                            <label for="np-cap" class="text-xs text-slate-500 mb-1 block">Vardiya Kapasitesi (adet) — opsiyonel</label>
+                            <input id="np-cap" type="number" min="0" @bind="newPlan.CapacityPerShift" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm" />
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label for="np-start" class="text-xs text-slate-500 mb-1 block">Başlangıç Tarihi — opsiyonel</label>
+                                <input id="np-start" type="date" @bind="newPlan.StartDate" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm [color-scheme:dark]" />
+                            </div>
+                            <div>
+                                <label for="np-end" class="text-xs text-slate-500 mb-1 block">Bitiş Tarihi — opsiyonel</label>
+                                <input id="np-end" type="date" @bind="newPlan.EndDate" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm [color-scheme:dark]" />
+                            </div>
+                        </div>
+                        <button @onclick="() => SavePlanAsync(newPlan)" class="w-full py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-black rounded-lg transition-all">✓ Ekle</button>
+                    </div>
+                }
+
+                @* Plan Mail Gönder *@
+                <div class="bg-slate-800/50 border border-slate-600 rounded-xl p-4 mb-4">
+                    <p class="text-sm font-bold text-slate-300 mb-3 flex items-center gap-2"><NavIcon Name="send" Class="w-4 h-4 text-orange-400" /> Üretim Planını Maile Gönder</p>
+                    <div class="grid grid-cols-2 gap-3 mb-3">
+                        <div>
+                            <label for="pm-start" class="text-xs text-slate-500 mb-1 block">Başlangıç Tarihi</label>
+                            <input id="pm-start" type="date" @bind="planFrom" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm [color-scheme:dark]" />
+                        </div>
+                        <div>
+                            <label for="pm-end" class="text-xs text-slate-500 mb-1 block">Bitiş Tarihi</label>
+                            <input id="pm-end" type="date" @bind="planTo" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm [color-scheme:dark]" />
+                        </div>
+                    </div>
+                    <button @onclick="SendPlanAsync" disabled="@sendingPlan" class="w-full py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-black rounded-xl transition-all disabled:opacity-50 flex items-center justify-center gap-2">
+                        <NavIcon Name="send" /> @(sendingPlan ? "Gönderiliyor..." : "Üretim Planını Gönder")
+                    </button>
+                </div>
+
+                @* Hat bazlı plan listesi *@
+                <div class="space-y-4">
+                    @foreach (var line in lines)
+                    {
+                        var own = plan.Where(p => p.LineId == line.Id).ToList();
+                        <div class="border rounded-xl p-4" style="background-color:@(line.Color)1a;border-color:@(line.Color)99">
+                            <div class="flex items-center justify-between mb-3">
+                                <h4 class="text-sm font-black" style="color:@line.Color">@line.Name.ToUpper(ProductionLabels.Tr)</h4>
+                                <span class="text-xs text-slate-500">@own.Count ürün</span>
+                            </div>
+                            @if (own.Count == 0)
+                            {
+                                <p class="text-xs text-slate-600 italic">Plan eklenmemiş</p>
+                            }
+                            else
+                            {
+                                <div class="space-y-2">
+                                    @foreach (var s in own)
+                                    {
+                                        <div class="bg-slate-800/70 rounded-lg p-3">
+                                            @if (editing is not null && editing.Id == s.Id)
+                                            {
+                                                <div class="space-y-2">
+                                                    <input @bind="editing.ProductName" maxlength="100" aria-label="Ürün adı" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-1.5 rounded-lg outline-none text-sm" />
+                                                    <input type="number" min="0" @bind="editing.CapacityPerShift" placeholder="Kapasite (adet/vardiya)" aria-label="Kapasite (adet/vardiya)" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-1.5 rounded-lg outline-none text-sm" />
+                                                    <div class="grid grid-cols-2 gap-2">
+                                                        <input type="date" @bind="editing.StartDate" aria-label="Başlangıç tarihi" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-1.5 rounded-lg outline-none text-sm [color-scheme:dark]" />
+                                                        <input type="date" @bind="editing.EndDate" aria-label="Bitiş tarihi" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-1.5 rounded-lg outline-none text-sm [color-scheme:dark]" />
+                                                    </div>
+                                                    <div class="flex gap-2">
+                                                        <button @onclick="() => SavePlanAsync(editing)" class="flex-1 bg-green-700 hover:bg-green-600 text-white font-bold py-1.5 rounded-lg text-sm flex items-center justify-center gap-1">
+                                                            <NavIcon Name="check" Class="w-3 h-3" /> Kaydet
+                                                        </button>
+                                                        <button @onclick="() => editing = null" class="flex-1 bg-slate-700 text-slate-300 font-bold py-1.5 rounded-lg text-sm flex items-center justify-center gap-1">
+                                                            <NavIcon Name="close" Class="w-3 h-3" /> İptal
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <div class="flex items-center justify-between">
+                                                    <div>
+                                                        <div class="flex items-center gap-2">
+                                                            <span class="text-xs bg-slate-700 text-slate-400 px-2 py-0.5 rounded-full font-bold">@s.WeekNumber. Hafta</span>
+                                                            <p class="text-sm font-bold text-slate-200">@s.ProductName</p>
+                                                        </div>
+                                                        <div class="flex items-center gap-3 mt-1">
+                                                            @if (s.CapacityPerShift > 0)
+                                                            {
+                                                                <p class="text-xs text-slate-500">@Tw.Kg(s.CapacityPerShift) adet/vardiya</p>
+                                                            }
+                                                            @if (s.StartDate is { } sd && s.EndDate is { } ed)
+                                                            {
+                                                                <p class="text-xs text-slate-600">@sd.ToString("dd.MM.yyyy") — @ed.ToString("dd.MM.yyyy")</p>
+                                                            }
+                                                        </div>
+                                                    </div>
+                                                    <div class="flex items-center gap-1">
+                                                        <button @onclick="() => StartEdit(s)" class="w-8 h-8 bg-slate-700 hover:bg-slate-600 rounded-lg flex items-center justify-center" aria-label="@s.ProductName düzenle">
+                                                            <NavIcon Name="edit" Class="w-3 h-3 text-slate-400" />
+                                                        </button>
+                                                        <button @onclick="() => AskDeletePlan(s)" class="w-8 h-8 bg-red-900/30 hover:bg-red-900/60 rounded-lg flex items-center justify-center" aria-label="@s.ProductName sil">
+                                                            <NavIcon Name="trash" Class="w-3 h-3 text-red-400" />
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+        else
+        {
+            @* Rapor Alıcıları *@
+            <div class="bg-[#0f172a] border border-slate-700 rounded-2xl p-6">
+                <div class="flex items-center justify-between mb-6">
+                    <div class="flex items-center gap-2">
+                        <NavIcon Name="mail" Class="w-5 h-5 text-blue-400" />
+                        <h3 class="font-black text-slate-200">Rapor Alıcıları</h3>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button @onclick="() => SendReportAsync(false)" disabled="@sending" class="flex items-center gap-2 px-4 py-2 bg-blue-700 hover:bg-blue-600 rounded-xl text-sm font-bold transition-all disabled:opacity-50">
+                            <NavIcon Name="send" /> Haftalık Gönder
+                        </button>
+                        <button @onclick="() => SendReportAsync(true)" disabled="@sending" class="flex items-center gap-2 px-4 py-2 bg-purple-700 hover:bg-purple-600 rounded-xl text-sm font-bold transition-all disabled:opacity-50">
+                            <NavIcon Name="send" /> Aylık Gönder
+                        </button>
+                    </div>
+                </div>
+
+                <div class="space-y-2 mb-6">
+                    @if (recipients.Count == 0)
+                    {
+                        <div class="text-center py-8 text-slate-600">
+                            <NavIcon Name="mail" Class="w-10 h-10 mx-auto mb-2 opacity-30" />
+                            <p>Henüz alıcı eklenmedi</p>
+                        </div>
+                    }
+                    @foreach (var r in recipients)
+                    {
+                        <div class="flex items-center justify-between rounded-xl p-4 border transition-all @(r.IsActive ? "bg-slate-800/50 border-slate-700" : "bg-slate-900/50 border-slate-800 opacity-50")">
+                            <div class="flex items-center gap-3">
+                                <div class="w-2 h-2 rounded-full @(r.IsActive ? "bg-green-400" : "bg-slate-600")"></div>
+                                <div>
+                                    <p class="font-bold text-slate-200">@r.FullName</p>
+                                    <p class="text-xs text-slate-500">@r.Title — @r.Email</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <div class="flex gap-1">
+                                    @foreach (var l in r.LineIds.Count == 0 ? lines : lines.Where(l => r.LineIds.Contains(l.Id)))
+                                    {
+                                        <span class="text-xs border px-2 py-0.5 rounded-full" style="background-color:@(l.Color)26;color:@l.Color;border-color:@(l.Color)99">@ShortLine(l.Name)</span>
+                                    }
+                                </div>
+                                <button @onclick="() => ToggleRecipientAsync(r)" class="text-xs px-3 py-1 rounded-lg font-bold transition-all @(r.IsActive ? "bg-slate-700 hover:bg-slate-600 text-slate-300" : "bg-green-900/50 hover:bg-green-800 text-green-400")">
+                                    @(r.IsActive ? "Pasif Et" : "Aktif Et")
+                                </button>
+                                <button @onclick="() => AskDeleteRecipient(r)" class="w-8 h-8 bg-red-900/30 hover:bg-red-900/60 rounded-lg flex items-center justify-center transition-all" aria-label="@r.FullName sil">
+                                    <NavIcon Name="trash" Class="w-4 h-4 text-red-400" />
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="border-t border-slate-700 pt-6">
+                    <h4 class="font-bold text-slate-300 mb-4 flex items-center gap-2"><NavIcon Name="plus" /> Yeni Alıcı Ekle</h4>
+                    <div class="grid grid-cols-2 gap-3 mb-3">
+                        <input @bind="newRecipient.FullName" placeholder="İsim Soyisim" aria-label="İsim Soyisim" maxlength="100"
+                               class="bg-slate-800 border border-slate-600 text-white px-3 py-2.5 rounded-xl outline-none text-sm" />
+                        <input @bind="newRecipient.Email" placeholder="email@firma.com" type="email" aria-label="E-posta" maxlength="256"
+                               class="bg-slate-800 border border-slate-600 text-white px-3 py-2.5 rounded-xl outline-none text-sm" />
+                    </div>
+                    <div class="mb-3">
+                        <select @bind="newRecipient.Title" aria-label="Görev" class="w-full bg-slate-800 border border-slate-600 text-white px-3 py-2.5 rounded-xl outline-none text-sm">
+                            <option value="">— Görev seçin —</option>
+                            @foreach (var title in Titles)
+                            {
+                                <option value="@title">@title</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="flex items-center gap-4 mb-4">
+                        <p class="text-xs text-slate-500">Hangi hatları alsın:</p>
+                        @foreach (var line in lines)
+                        {
+                            <label class="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" checked="@newRecipient.LineIds.Contains(line.Id)" @onchange="e => ToggleLine(line.Id, (bool)e.Value!)" class="w-4 h-4 rounded" />
+                                <span class="text-sm font-bold" style="color:@line.Color">@line.Name</span>
+                            </label>
+                        }
+                    </div>
+                    <button @onclick="AddRecipientAsync" disabled="@busy" class="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-black rounded-xl transition-all disabled:opacity-50">
+                        @(busy ? "Ekleniyor..." : "✓ Alıcı Ekle")
+                    </button>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@* Silme onayı (eski uygulamadaki confirm() penceresinin karşılığı) *@
+@if (confirmText is not null)
+{
+    <div class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl p-6 w-full max-w-sm" role="alertdialog" aria-modal="true">
+            <p class="font-bold text-slate-200 mb-5">@confirmText</p>
+            <div class="flex gap-3">
+                <button @onclick="ConfirmAsync" class="flex-1 h-11 bg-red-600 hover:bg-red-500 text-white font-black rounded-xl">Sil</button>
+                <button @onclick="CancelConfirm" class="px-5 h-11 bg-slate-700 hover:bg-slate-600 text-slate-300 font-bold rounded-xl">İptal</button>
+            </div>
+        </div>
+    </div>
+}
+
+<Toast @ref="toast" />
+
+@code {
+    private static readonly string[] Titles = ["Fabrika Müdürü", "Üretim Müdürü", "Enerji Müdürü", "Hat Amiri", "Mühendis", "Diğer"];
+
+    private string tab = "hedefler";
+    private bool loading = true;
+    private bool busy;
+    private bool sending;
+    private bool sendingPlan;
+    private DateOnly month;
+    private IReadOnlyList<LineTarget> targets = [];
+    private readonly Dictionary<int, int?> targetValues = [];
+    private IReadOnlyList<LineOption> lines = [];
+    private IReadOnlyList<PlanItem> plan = [];
+    private IReadOnlyList<RecipientItem> recipients = [];
+    private bool adding;
+    private PlanEditModel newPlan = new();
+    private PlanEditModel? editing;
+    private DateOnly? planFrom;
+    private DateOnly? planTo;
+    private RecipientEditModel newRecipient = new();
+    private string? confirmText;
+    private Func<Task>? confirmAction;
+    private Toast toast = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        month = new DateOnly(Clock.Today.Year, Clock.Today.Month, 1);
+        lines = await Settings.GetLinesAsync();
+        await LoadTargetsAsync();
+        plan = await Settings.GetPlanAsync();
+        recipients = await Settings.GetRecipientsAsync();
+        loading = false;
+    }
+
+    private async Task LoadTargetsAsync()
+    {
+        targets = await Settings.GetTargetsAsync(month.Year, month.Month);
+        targetValues.Clear();
+        foreach (var t in targets) targetValues[t.LineId] = t.TargetQuantity;
+    }
+
+    private string TargetText(int lineId) => targetValues.TryGetValue(lineId, out var v) && v > 0 ? Tw.Kg(v.Value) : "";
+
+    /// <summary>Eski uygulamadaki gibi: rakam dışını at, binlik ayraçla göster.</summary>
+    private void OnTargetInput(int lineId, ChangeEventArgs e)
+    {
+        var digits = new string((e.Value?.ToString() ?? "").Where(char.IsAsciiDigit).ToArray());
+        targetValues[lineId] = digits.Length == 0 ? null : int.TryParse(digits, out var v) ? v : 100_000_000;
+    }
+
+    private async Task SaveTargetsAsync()
+    {
+        busy = true;
+        var result = await Settings.SaveTargetsAsync(month.Year, month.Month, targetValues);
+        busy = false;
+        Notify(result, "Hedefler kaydedildi!");
+        await LoadTargetsAsync();
+    }
+
+    private void ToggleAdd()
+    {
+        adding = !adding;
+        newPlan = new PlanEditModel { LineId = lines.FirstOrDefault()?.Id ?? 0 };
+    }
+
+    private void StartEdit(PlanItem s) => editing = new PlanEditModel
+    {
+        Id = s.Id, LineId = s.LineId, WeekNumber = s.WeekNumber, ProductName = s.ProductName,
+        CapacityPerShift = s.CapacityPerShift, StartDate = s.StartDate, EndDate = s.EndDate
+    };
+
+    private async Task SavePlanAsync(PlanEditModel model)
+    {
+        var isNew = model.Id is null;
+        var result = await Settings.SavePlanItemAsync(model);
+        Notify(result, isNew ? "Üretim planı eklendi!" : "Güncellendi!");
+        if (!result.Succeeded) return;
+        if (isNew) adding = false;
+        else editing = null;
+        plan = await Settings.GetPlanAsync();
+    }
+
+    private void AskDeletePlan(PlanItem s)
+    {
+        confirmText = "Silmek istediğinize emin misiniz?";
+        confirmAction = async () =>
+        {
+            Notify(await Settings.DeletePlanItemAsync(s.Id), "Silindi");
+            plan = await Settings.GetPlanAsync();
+        };
+    }
+
+    private async Task SendPlanAsync()
+    {
+        if (planFrom is null || planTo is null)
+        {
+            toast.Show("Tarih aralığı seçiniz", isError: true);
+            return;
+        }
+
+        sendingPlan = true;
+        try
+        {
+            Notify(await Mailer.SendPlanAsync(planFrom.Value, planTo.Value), "Üretim planı gönderildi!");
+        }
+        finally
+        {
+            sendingPlan = false;
+        }
+    }
+
+    /// <summary>Eski uygulamadaki gibi bugünden geriye 7 / 30 gün.</summary>
+    private async Task SendReportAsync(bool monthly)
+    {
+        sending = true;
+        try
+        {
+            var end = Clock.Today;
+            var period = new ReportPeriod(monthly ? ReportPeriodType.Monthly : ReportPeriodType.Weekly, end.AddDays(monthly ? -29 : -6), end);
+            Notify(await Mailer.SendNowAsync(period), "Rapor gönderildi!");
+        }
+        finally
+        {
+            sending = false;
+        }
+    }
+
+    private void ToggleLine(int lineId, bool selected)
+    {
+        if (selected) newRecipient.LineIds.Add(lineId);
+        else newRecipient.LineIds.Remove(lineId);
+    }
+
+    private async Task AddRecipientAsync()
+    {
+        if (string.IsNullOrWhiteSpace(newRecipient.FullName) || string.IsNullOrWhiteSpace(newRecipient.Email))
+        {
+            toast.Show("İsim ve email zorunlu", isError: true);
+            return;
+        }
+
+        if (newRecipient.LineIds.Count == 0)
+        {
+            toast.Show("En az bir hat seçin", isError: true);
+            return;
+        }
+
+        if (!new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(newRecipient.Email))
+        {
+            toast.Show("Geçerli bir e-posta girin.", isError: true);
+            return;
+        }
+
+        busy = true;
+        var result = await Settings.SaveRecipientAsync(newRecipient);
+        busy = false;
+        Notify(result, "Alıcı eklendi!");
+        if (!result.Succeeded) return;
+        newRecipient = new();
+        recipients = await Settings.GetRecipientsAsync();
+    }
+
+    private async Task ToggleRecipientAsync(RecipientItem r)
+    {
+        var result = await Settings.SetRecipientActiveAsync(r.Id, !r.IsActive);
+        if (!result.Succeeded) Notify(result, "");
+        recipients = await Settings.GetRecipientsAsync();
+    }
+
+    private void AskDeleteRecipient(RecipientItem r)
+    {
+        confirmText = "Bu alıcıyı silmek istediğinize emin misiniz?";
+        confirmAction = async () =>
+        {
+            Notify(await Settings.DeleteRecipientAsync(r.Id), "Alıcı silindi");
+            recipients = await Settings.GetRecipientsAsync();
+        };
+    }
+
+    private void CancelConfirm()
+    {
+        confirmText = null;
+        confirmAction = null;
+    }
+
+    private async Task ConfirmAsync()
+    {
+        var action = confirmAction;
+        CancelConfirm();
+        if (action is not null) await action();
+    }
+
+    /// <summary>"A Hattı" → "A" (alıcı satırındaki küçük hat etiketi).</summary>
+    private static string ShortLine(string name) => name.Replace(" Hattı", "", StringComparison.OrdinalIgnoreCase);
+
+    private void Notify(Mes.Application.Common.OperationResult result, string ok) =>
+        toast.Show(result.Succeeded ? ok : string.Join(" ", result.Errors), !result.Succeeded);
+}

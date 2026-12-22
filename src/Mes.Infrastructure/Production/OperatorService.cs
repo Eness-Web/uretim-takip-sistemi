@@ -1,0 +1,549 @@
+﻿using Mes.Application.Auditing;
+using Mes.Application.Authorization;
+using Mes.Application.Common;
+using Mes.Application.Production;
+using Mes.Domain.Auditing;
+using Mes.Domain.Authorization;
+using Mes.Domain.Production;
+using Mes.Infrastructure.Authorization;
+using Mes.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace Mes.Infrastructure.Production;
+
+/// <summary>
+/// Operatör akışı. Kurallar:
+/// - Kullanıcı sadece erişim alanındaki makinelerde işlem yapar (makine hesabı = tek makine).
+/// - Bir makine bir vardiyada bir kez başlatılır (Start) ve bir kez kapatılır (Kapanış / üretim sonu).
+/// - Duruş vardiyada birden çok kez açılabilir; aynı anda tek açık duruş olur. Kapatırken arıza sebebi ve çözüm zorunlu.
+/// - Kapanış için makine bu vardiyada başlatılmış olmalı ve açık duruşu olmamalı.
+/// - Operatör kayıtları sadece DÜZELTİR (içinde bulunduğu vardiyada); bitmiş vardiyayı production.edit-past (hat mühendisi),
+///   iptal (silme) sadece production.delete (sistem yöneticisi) yapar.
+/// </summary>
+internal sealed class OperatorService : IOperatorService
+{
+    private const string OutOfScopeMessage = "Bu makine erişim alanınızda değil.";
+
+    private readonly IDbContextFactory<MesDbContext> _dbFactory;
+    private readonly PermissionGuard _guard;
+    private readonly IPlantClock _clock;
+    private readonly IAuditLogger _audit;
+    private readonly IUserAccessService _access;
+
+    public OperatorService(IDbContextFactory<MesDbContext> dbFactory, PermissionGuard guard, IPlantClock clock, IAuditLogger audit,
+        IUserAccessService access)
+    {
+        _dbFactory = dbFactory;
+        _guard = guard;
+        _clock = clock;
+        _audit = audit;
+        _access = access;
+    }
+
+    public async Task<IReadOnlyList<LineMachines>> GetMachinesAsync()
+    {
+        await _guard.RequireAsync(PermissionKeys.ProductionRecord);
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        return await LoadTreeAsync(db, await _access.GetCurrentAsync());
+    }
+
+    /// <summary>Hat → makine ağacı, erişim alanına göre süzülmüş (görünecek makinesi olmayan hat listelenmez).</summary>
+    internal static async Task<IReadOnlyList<LineMachines>> LoadTreeAsync(MesDbContext db, AccessScope scope)
+    {
+        var lines = await db.Lines.AsNoTracking().Include(l => l.Machines.Where(m => m.IsActive).OrderBy(m => m.SortOrder))
+            .Where(l => l.IsActive).OrderBy(l => l.SortOrder).ToListAsync();
+        return lines
+            .Select(l => new LineMachines(new LineOption(l.Id, l.Name, l.Color),
+                l.Machines.Where(m => scope.CanSeeMachine(m.Id, l.Id)).Select(m => new MachineOption(m.Id, m.Name, m.Type)).ToList()))
+            .Where(l => l.Machines.Count > 0)
+            .ToList();
+    }
+
+    public async Task<OperatorPanel?> GetPanelAsync(int machineId)
+    {
+        var actor = await _guard.RequireAsync(PermissionKeys.ProductionRecord);
+        await using var db = await _dbFactory.CreateDbContextAsync();
+
+        var machine = await db.Machines.AsNoTracking().Include(m => m.Line).FirstOrDefaultAsync(m => m.Id == machineId && m.IsActive);
+        var current = await GetCurrentShiftAsync(db);
+        if (machine is null || current is null || !(await _access.GetCurrentAsync()).CanSeeMachine(machine.Id, machine.LineId))
+        {
+            return null; // erişim alanı dışındaki makine "yok" gibi davranır
+        }
+
+        var (shift, date) = current.Value;
+        var now = _clock.UtcNow;
+
+        var products = await db.Products.AsNoTracking().Where(p => p.LineId == machine.LineId && p.IsActive).OrderBy(p => p.Code)
+            .Select(p => new ProductOption(p.Id, p.Code, p.Name, p.IdealRatePerHour)).ToListAsync();
+        var reasons = await db.DowntimeReasons.AsNoTracking().Where(r => r.IsActive).OrderBy(r => r.Category).ThenBy(r => r.Name)
+            .Select(r => new ReasonOption(r.Id, r.Name, r.Category)).ToListAsync();
+
+        var start = await db.MachineStarts.AsNoTracking().Include(s => s.Product)
+            .FirstOrDefaultAsync(s => s.MachineId == machineId && s.ProductionDate == date && s.ShiftId == shift.Id && !s.IsCancelled);
+        var closing = await db.ProductionRecords.AsNoTracking().Include(r => r.Product)
+            .FirstOrDefaultAsync(r => r.MachineId == machineId && r.ProductionDate == date && r.ShiftId == shift.Id && !r.IsCancelled);
+        var open = await db.DowntimeRecords.AsNoTracking().Include(d => d.Reason)
+            .FirstOrDefaultAsync(d => d.MachineId == machineId && d.EndedAtUtc == null && !d.IsCancelled);
+        var shiftDowntimes = await db.DowntimeRecords.AsNoTracking()
+            .Where(d => d.MachineId == machineId && d.ProductionDate == date && d.ShiftId == shift.Id && !d.IsCancelled).ToListAsync();
+
+        var todayStarts = await db.MachineStarts.CountAsync(s => s.MachineId == machineId && s.ProductionDate == date && !s.IsCancelled);
+        var todayClosings = await db.ProductionRecords.CountAsync(r => r.MachineId == machineId && r.ProductionDate == date && !r.IsCancelled);
+
+        var productId = start?.ProductId ?? closing?.ProductId;
+        var capacity = productId is null ? null
+            : await db.MachineCapacities.AsNoTracking().FirstOrDefaultAsync(c => c.MachineId == machineId && c.ProductId == productId);
+        var unit = capacity?.Unit ?? DefaultUnit(machine.Type);
+
+        var downtimeMinutes = shiftDowntimes.Sum(d => d.DurationMinutes(now));
+        var elapsed = (_clock.ToLocal(now) - date.ToDateTime(shift.Start)).TotalMinutes;
+        var efficiency = capacity is null ? null
+            : MachineEfficiency.Calculate(capacity.CapacityPerShift, shift.DurationMinutes,
+                closing is null ? elapsed : shift.DurationMinutes, downtimeMinutes, closing?.GoodQuantity);
+
+        var state = closing is not null ? MachineState.Closed
+            : open is not null ? MachineState.Down
+            : start is not null ? MachineState.Running
+            : MachineState.Idle;
+
+        return new OperatorPanel(
+            machine.Id, machine.Name, machine.Type, new LineOption(machine.Line.Id, machine.Line.Name, machine.Line.Color),
+            new ShiftInfo(shift.Id, shift.Name, shift.Start, shift.End, date), state, unit,
+            start is null ? null : new MachineStartItem(start.Id, start.Product.Name, _clock.ToLocal(start.StartedAtUtc), start.OperatorName, start.Note),
+            open is null ? null : new OpenDowntimeItem(open.Id, machine.Id, machine.Name, open.Reason.Name, _clock.ToLocal(open.StartedAtUtc),
+                open.DurationMinutes(now), open.OperatorName, open.Note),
+            // Kapanış bu vardiyanın kaydı: operatör düzeltebilir.
+            closing is null ? null : new ClosingItem(closing.Id, closing.Product.Name, closing.GoodQuantity, closing.ScrapQuantity, closing.Unit,
+                _clock.ToLocal(closing.CreatedAtUtc), closing.OperatorName, CanEdit: true),
+            todayStarts, shiftDowntimes.Count + await db.DowntimeRecords.CountAsync(d => d.MachineId == machineId && d.ProductionDate == date
+                && d.ShiftId != shift.Id && !d.IsCancelled), todayClosings,
+            downtimeMinutes, capacity?.CapacityPerShift, efficiency, products, reasons);
+    }
+
+    public async Task<OperationResult> StartMachineAsync(MachineStartModel model)
+    {
+        var actor = await _guard.GetActorAsync();
+        if (!await _guard.HasAsync(actor, PermissionKeys.ProductionRecord)) return OperationResult.Fail(PermissionGuard.DeniedMessage);
+        if (model.Note?.Length > 500) return OperationResult.Fail("Not en fazla 500 karakter olabilir.");
+
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        var machine = await db.Machines.FirstOrDefaultAsync(m => m.Id == model.MachineId && m.IsActive);
+        if (machine is null) return OperationResult.Fail("Makine bulunamadı.");
+        if (!await InScopeAsync(machine)) return OperationResult.Fail(OutOfScopeMessage);
+
+        var product = await db.Products.FirstOrDefaultAsync(p => p.Id == model.ProductId && p.IsActive);
+        if (product is null || product.LineId != machine.LineId) return OperationResult.Fail("Seçilen ürün bu hatta üretilmiyor.");
+
+        var current = await GetCurrentShiftAsync(db);
+        if (current is null) return OperationResult.Fail("Şu an tanımlı bir vardiya yok.");
+        var (shift, date) = current.Value;
+
+        if (await db.MachineStarts.AnyAsync(s => s.MachineId == machine.Id && s.ProductionDate == date && s.ShiftId == shift.Id && !s.IsCancelled))
+        {
+            return OperationResult.Fail("Bu makine bu vardiyada zaten başlatılmış. Yanlışsa kaydı düzeltin.");
+        }
+
+        var start = new MachineStart
+        {
+            MachineId = machine.Id,
+            ProductId = product.Id,
+            ShiftId = shift.Id,
+            ProductionDate = date,
+            StartedAtUtc = _clock.UtcNow,
+            Note = Clean(model.Note),
+            OperatorId = actor.UserId!.Value,
+            OperatorName = actor.DisplayName
+        };
+        db.MachineStarts.Add(start);
+        await db.SaveChangesAsync();
+
+        await LogAsync(actor, AuditAction.MachineStarted, "MachineStart", start.Id,
+            new { Machine = machine.Name, Product = product.Code, Shift = shift.Name, Date = date });
+        return OperationResult.Ok();
+    }
+
+    public async Task<OperationResult> StartDowntimeAsync(DowntimeStartModel model)
+    {
+        var actor = await _guard.GetActorAsync();
+        if (!await _guard.HasAsync(actor, PermissionKeys.ProductionRecord)) return OperationResult.Fail(PermissionGuard.DeniedMessage);
+        if (model.Note?.Length > 500) return OperationResult.Fail("Not en fazla 500 karakter olabilir.");
+
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        var machine = await db.Machines.FirstOrDefaultAsync(m => m.Id == model.MachineId && m.IsActive);
+        var reason = await db.DowntimeReasons.FirstOrDefaultAsync(r => r.Id == model.ReasonId && r.IsActive);
+        if (machine is null || reason is null) return OperationResult.Fail("Makine veya duruş nedeni geçersiz.");
+        if (!await InScopeAsync(machine)) return OperationResult.Fail(OutOfScopeMessage);
+
+        if (await db.DowntimeRecords.AnyAsync(d => d.MachineId == machine.Id && d.EndedAtUtc == null && !d.IsCancelled))
+        {
+            return OperationResult.Fail($"{machine.Name} için zaten açık bir duruş var. Önce onu bitirin.");
+        }
+
+        var current = await GetCurrentShiftAsync(db);
+        if (current is null) return OperationResult.Fail("Şu an tanımlı bir vardiya yok.");
+        var (shift, date) = current.Value;
+
+        if (await db.ProductionRecords.AnyAsync(r => r.MachineId == machine.Id && r.ProductionDate == date && r.ShiftId == shift.Id && !r.IsCancelled))
+        {
+            return OperationResult.Fail("Bu vardiyanın kapanışı girilmiş; duruş açılamaz.");
+        }
+
+        var record = new DowntimeRecord
+        {
+            MachineId = machine.Id,
+            ReasonId = reason.Id,
+            ShiftId = shift.Id,
+            ProductionDate = date,
+            StartedAtUtc = _clock.UtcNow,
+            Note = Clean(model.Note),
+            OperatorId = actor.UserId!.Value,
+            OperatorName = actor.DisplayName
+        };
+        db.DowntimeRecords.Add(record);
+        await db.SaveChangesAsync();
+
+        await LogAsync(actor, AuditAction.DowntimeStarted, "Downtime", record.Id, new { Machine = machine.Name, Reason = reason.Name });
+        return OperationResult.Ok();
+    }
+
+    public async Task<OperationResult> EndDowntimeAsync(DowntimeEndModel model)
+    {
+        var actor = await _guard.GetActorAsync();
+        if (!await _guard.HasAsync(actor, PermissionKeys.ProductionRecord)) return OperationResult.Fail(PermissionGuard.DeniedMessage);
+        if (string.IsNullOrWhiteSpace(model.Cause) || string.IsNullOrWhiteSpace(model.Resolution))
+        {
+            return OperationResult.Fail("Arıza sebebi ve çözümü yazılmadan duruş kapatılamaz.");
+        }
+
+        if (model.Cause.Length > 500 || model.Resolution.Length > 500)
+        {
+            return OperationResult.Fail("Arıza sebebi ve çözüm en fazla 500 karakter olabilir.");
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        var record = await db.DowntimeRecords.Include(d => d.Machine).FirstOrDefaultAsync(d => d.Id == model.DowntimeId && !d.IsCancelled);
+        if (record is null) return OperationResult.Fail("Duruş bulunamadı.");
+        if (!await InScopeAsync(record.Machine)) return OperationResult.Fail(OutOfScopeMessage);
+        if (!record.IsOpen) return OperationResult.Fail("Bu duruş zaten bitirilmiş.");
+
+        record.End(_clock.UtcNow, model.Cause, model.Resolution);
+        await db.SaveChangesAsync();
+
+        await LogAsync(actor, AuditAction.DowntimeEnded, "Downtime", record.Id,
+            new { Machine = record.Machine.Name, Minutes = Math.Round(record.DurationMinutes(_clock.UtcNow)), record.Cause, record.Resolution });
+        return OperationResult.Ok();
+    }
+
+    public async Task<OperationResult> CloseShiftAsync(ClosingModel model)
+    {
+        var actor = await _guard.GetActorAsync();
+        if (!await _guard.HasAsync(actor, PermissionKeys.ProductionRecord)) return OperationResult.Fail(PermissionGuard.DeniedMessage);
+        if (model.GoodQuantity < 0 || model.ScrapQuantity < 0) return OperationResult.Fail("Miktarlar negatif olamaz.");
+
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        var machine = await db.Machines.FirstOrDefaultAsync(m => m.Id == model.MachineId && m.IsActive);
+        if (machine is null) return OperationResult.Fail("Makine bulunamadı.");
+        if (!await InScopeAsync(machine)) return OperationResult.Fail(OutOfScopeMessage);
+
+        var current = await GetCurrentShiftAsync(db);
+        if (current is null) return OperationResult.Fail("Şu an tanımlı bir vardiya yok.");
+        var (shift, date) = current.Value;
+
+        var start = await db.MachineStarts.Include(s => s.Product)
+            .FirstOrDefaultAsync(s => s.MachineId == machine.Id && s.ProductionDate == date && s.ShiftId == shift.Id && !s.IsCancelled);
+        if (start is null) return OperationResult.Fail("Makine bu vardiyada başlatılmamış. Önce Start kaydı girin.");
+
+        if (await db.DowntimeRecords.AnyAsync(d => d.MachineId == machine.Id && d.EndedAtUtc == null && !d.IsCancelled))
+        {
+            return OperationResult.Fail("Açık duruş var. Kapanıştan önce duruşu bitirin.");
+        }
+
+        if (await db.ProductionRecords.AnyAsync(r => r.MachineId == machine.Id && r.ProductionDate == date && r.ShiftId == shift.Id && !r.IsCancelled))
+        {
+            return OperationResult.Fail("Bu vardiyanın kapanışı zaten girilmiş. Yanlışsa kaydı düzeltin.");
+        }
+
+        var capacity = await db.MachineCapacities.FirstOrDefaultAsync(c => c.MachineId == machine.Id && c.ProductId == start.ProductId);
+        var record = new ProductionRecord
+        {
+            LineId = machine.LineId,
+            MachineId = machine.Id,
+            Unit = capacity?.Unit ?? DefaultUnit(machine.Type),
+            ProductId = start.ProductId,
+            ShiftId = shift.Id,
+            ProductionDate = date,
+            GoodQuantity = model.GoodQuantity,
+            ScrapQuantity = model.ScrapQuantity,
+            OperatorId = actor.UserId!.Value,
+            OperatorName = actor.DisplayName,
+            CreatedAtUtc = _clock.UtcNow
+        };
+        db.ProductionRecords.Add(record);
+        await db.SaveChangesAsync();
+
+        await LogAsync(actor, AuditAction.ShiftClosed, "ProductionRecord", record.Id,
+            new { Machine = machine.Name, Product = start.Product.Code, Net = record.GoodQuantity, Scrap = record.ScrapQuantity, Unit = record.Unit, Shift = shift.Name, Date = date });
+        return OperationResult.Ok();
+    }
+
+    public async Task<RecordEditModel?> GetEditAsync(HistoryKind kind, long id)
+    {
+        var actor = await _guard.RequireAsync(PermissionKeys.ProductionRecord);
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        var target = await LoadTargetAsync(db, kind, id);
+        if (target is null || target.IsCancelled || !await CanEditAsync(db, actor, target)) return null;
+
+        return kind switch
+        {
+            HistoryKind.Start => new RecordEditModel { Kind = kind, Id = id, ProductId = target.Start!.ProductId, Note = target.Start.Note },
+            HistoryKind.Downtime => new RecordEditModel
+            {
+                Kind = kind, Id = id, ReasonId = target.Downtime!.ReasonId, Note = target.Downtime.Note,
+                DowntimeEnded = !target.Downtime.IsOpen, Cause = target.Downtime.Cause, Resolution = target.Downtime.Resolution
+            },
+            _ => new RecordEditModel
+            {
+                Kind = kind, Id = id, GoodQuantity = target.Closing!.GoodQuantity, ScrapQuantity = target.Closing.ScrapQuantity
+            }
+        };
+    }
+
+    public async Task<OperationResult> EditAsync(RecordEditModel model)
+    {
+        var actor = await _guard.GetActorAsync();
+        if (!await _guard.HasAsync(actor, PermissionKeys.ProductionRecord)) return OperationResult.Fail(PermissionGuard.DeniedMessage);
+        if (model.Note?.Length > 500 || model.Cause?.Length > 500 || model.Resolution?.Length > 500)
+        {
+            return OperationResult.Fail("Metin alanları en fazla 500 karakter olabilir.");
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        var target = await LoadTargetAsync(db, model.Kind, model.Id);
+        if (target is null) return OperationResult.Fail("Kayıt bulunamadı.");
+        if (!await InScopeAsync(target.Machine)) return OperationResult.Fail(OutOfScopeMessage);
+        if (target.IsCancelled) return OperationResult.Fail("İptal edilmiş kayıt düzeltilemez.");
+        if (!await CanEditAsync(db, actor, target))
+        {
+            return OperationResult.Fail("Sadece içinde bulunduğunuz vardiyanın kayıtlarını düzeltebilirsiniz.");
+        }
+
+        object before, after;
+        switch (model.Kind)
+        {
+            case HistoryKind.Start:
+            {
+                var start = target.Start!;
+                var product = await db.Products.FirstOrDefaultAsync(p => p.Id == model.ProductId && p.IsActive);
+                if (product is null || product.LineId != target.Machine.LineId) return OperationResult.Fail("Seçilen ürün bu hatta üretilmiyor.");
+
+                before = new { start.ProductId, start.Note };
+                start.ProductId = product.Id;
+                start.Note = Clean(model.Note);
+
+                // Aynı vardiyanın kapanışı varsa ürünü de onunla aynı olsun (kapanışın ürünü start'tan gelir).
+                var closing = await db.ProductionRecords.FirstOrDefaultAsync(r => r.MachineId == start.MachineId
+                    && r.ProductionDate == start.ProductionDate && r.ShiftId == start.ShiftId && !r.IsCancelled);
+                if (closing is not null && closing.ProductId != product.Id)
+                {
+                    var capacity = await db.MachineCapacities.FirstOrDefaultAsync(c => c.MachineId == start.MachineId && c.ProductId == product.Id);
+                    closing.ProductId = product.Id;
+                    closing.Unit = capacity?.Unit ?? DefaultUnit(target.Machine.Type);
+                }
+
+                after = new { start.ProductId, start.Note };
+                break;
+            }
+            case HistoryKind.Downtime:
+            {
+                var downtime = target.Downtime!;
+                if (!await db.DowntimeReasons.AnyAsync(r => r.Id == model.ReasonId && r.IsActive)) return OperationResult.Fail("Duruş nedeni geçersiz.");
+                if (!downtime.IsOpen && (string.IsNullOrWhiteSpace(model.Cause) || string.IsNullOrWhiteSpace(model.Resolution)))
+                {
+                    return OperationResult.Fail("Bitmiş duruşta arıza sebebi ve çözüm boş bırakılamaz.");
+                }
+
+                before = new { downtime.ReasonId, downtime.Note, downtime.Cause, downtime.Resolution };
+                downtime.ReasonId = model.ReasonId;
+                downtime.Note = Clean(model.Note);
+                if (!downtime.IsOpen)
+                {
+                    downtime.Cause = model.Cause!.Trim();
+                    downtime.Resolution = model.Resolution!.Trim();
+                }
+
+                after = new { downtime.ReasonId, downtime.Note, downtime.Cause, downtime.Resolution };
+                break;
+            }
+            default:
+            {
+                var closing = target.Closing!;
+                if (model.GoodQuantity < 0 || model.ScrapQuantity < 0) return OperationResult.Fail("Miktarlar negatif olamaz.");
+                if (model.GoodQuantity > 10_000_000 || model.ScrapQuantity > 10_000_000) return OperationResult.Fail("Miktar çok büyük.");
+
+                before = new { Net = closing.GoodQuantity, Scrap = closing.ScrapQuantity };
+                closing.GoodQuantity = model.GoodQuantity;
+                closing.ScrapQuantity = model.ScrapQuantity;
+                after = new { Net = closing.GoodQuantity, Scrap = closing.ScrapQuantity };
+                break;
+            }
+        }
+
+        await db.SaveChangesAsync();
+        await LogAsync(actor, AuditAction.Edited, EntityType(model.Kind), model.Id, new { Machine = target.Machine.Name, Before = before, After = after });
+        return OperationResult.Ok();
+    }
+
+    public async Task<OperationResult> CancelAsync(HistoryKind kind, long id)
+    {
+        var actor = await _guard.GetActorAsync();
+        if (!await _guard.HasAsync(actor, PermissionKeys.ProductionDelete)) return OperationResult.Fail(PermissionGuard.DeniedMessage);
+
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        var target = await LoadTargetAsync(db, kind, id);
+        if (target is null) return OperationResult.Fail("Kayıt bulunamadı.");
+        if (!await InScopeAsync(target.Machine)) return OperationResult.Fail(OutOfScopeMessage);
+        if (target.IsCancelled) return OperationResult.Ok();
+
+        var now = _clock.UtcNow;
+        switch (kind)
+        {
+            case HistoryKind.Start:
+            {
+                var start = target.Start!;
+                var hasClosing = await db.ProductionRecords.AnyAsync(r => r.MachineId == start.MachineId
+                    && r.ProductionDate == start.ProductionDate && r.ShiftId == start.ShiftId && !r.IsCancelled);
+                if (hasClosing) return OperationResult.Fail("Bu vardiyanın kapanışı var. Önce kapanışı silin.");
+                start.IsCancelled = true;
+                start.CancelledAtUtc = now;
+                break;
+            }
+            case HistoryKind.Downtime:
+                target.Downtime!.IsCancelled = true;
+                target.Downtime.CancelledAtUtc = now;
+                break;
+            default:
+                target.Closing!.IsCancelled = true;
+                target.Closing.CancelledAtUtc = now;
+                break;
+        }
+
+        await db.SaveChangesAsync();
+        await LogAsync(actor, AuditAction.Cancelled, EntityType(kind), id, new { Machine = target.Machine.Name, target.OperatorName, target.ProductionDate });
+        return OperationResult.Ok();
+    }
+
+    public async Task<IReadOnlyList<HistoryEntry>> GetHistoryAsync(int machineId, int days = 7)
+    {
+        var actor = await _guard.RequireAsync(PermissionKeys.ProductionRecord);
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        var machine = await db.Machines.AsNoTracking().FirstOrDefaultAsync(m => m.Id == machineId);
+        if (machine is null || !await InScopeAsync(machine)) return [];
+
+        var canDelete = await _guard.HasAsync(actor, PermissionKeys.ProductionDelete);
+        var canEditPast = canDelete || await _guard.HasAsync(actor, PermissionKeys.ProductionEditPast);
+        var current = await GetCurrentShiftAsync(db);
+        bool Editable(DateOnly date, int shiftId, bool cancelled) =>
+            !cancelled && (canEditPast || current is { } c && c.ProductionDate == date && c.Shift.Id == shiftId);
+
+        var from = _clock.Today.AddDays(-Math.Clamp(days, 1, 31));
+        var now = _clock.UtcNow;
+        var shifts = await db.Shifts.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Name);
+
+        var starts = await db.MachineStarts.AsNoTracking().Include(s => s.Product)
+            .Where(s => s.MachineId == machineId && s.ProductionDate >= from).ToListAsync();
+        var downtimes = await db.DowntimeRecords.AsNoTracking().Include(d => d.Reason)
+            .Where(d => d.MachineId == machineId && d.ProductionDate >= from).ToListAsync();
+        var closings = await db.ProductionRecords.AsNoTracking().Include(r => r.Product)
+            .Where(r => r.MachineId == machineId && r.ProductionDate >= from).ToListAsync();
+
+        var entries = new List<HistoryEntry>();
+        entries.AddRange(starts.Select(s => new HistoryEntry(s.Id, HistoryKind.Start, _clock.ToLocal(s.StartedAtUtc), shifts[s.ShiftId],
+            s.Product.Name, s.Note, s.OperatorName, s.IsCancelled,
+            Editable(s.ProductionDate, s.ShiftId, s.IsCancelled), canDelete && !s.IsCancelled)));
+        entries.AddRange(downtimes.Select(d => new HistoryEntry(d.Id, HistoryKind.Downtime, _clock.ToLocal(d.StartedAtUtc), shifts[d.ShiftId],
+            d.Reason.Name, DowntimeDetail(d, now), d.OperatorName, d.IsCancelled,
+            Editable(d.ProductionDate, d.ShiftId, d.IsCancelled), canDelete && !d.IsCancelled)));
+        entries.AddRange(closings.Select(r => new HistoryEntry(r.Id, HistoryKind.Closing, _clock.ToLocal(r.CreatedAtUtc), shifts[r.ShiftId],
+            r.Product.Name, $"Net {r.GoodQuantity:N0} · Fire {r.ScrapQuantity:N0} ({UnitName(r.Unit)})", r.OperatorName, r.IsCancelled,
+            Editable(r.ProductionDate, r.ShiftId, r.IsCancelled), canDelete && !r.IsCancelled)));
+
+        return entries.OrderByDescending(e => e.AtLocal).ToList();
+    }
+
+    private static string DowntimeDetail(DowntimeRecord d, DateTime now)
+    {
+        var minutes = Math.Round(d.DurationMinutes(now));
+        if (d.IsOpen) return $"Devam ediyor ({minutes} dk)";
+        var text = $"{minutes} dk";
+        if (d.Cause is not null) text += $" · Sebep: {d.Cause}";
+        if (d.Resolution is not null) text += $" · Çözüm: {d.Resolution}";
+        return text;
+    }
+
+    internal static CountUnit DefaultUnit(MachineType type) => type switch
+    {
+        MachineType.Packing => CountUnit.Case,
+        MachineType.Palletizing => CountUnit.Pallet,
+        _ => CountUnit.Piece
+    };
+
+    private static string UnitName(CountUnit unit) => unit switch
+    {
+        CountUnit.Case => "koli",
+        CountUnit.Pallet => "palet",
+        _ => "adet"
+    };
+
+    private static string EntityType(HistoryKind kind) => kind switch
+    {
+        HistoryKind.Start => "MachineStart",
+        HistoryKind.Downtime => "Downtime",
+        _ => "ProductionRecord"
+    };
+
+    private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    /// <summary>Üç kayıt türünü tek tipte toplar (düzeltme/iptal kuralları ortak).</summary>
+    private sealed record Target(Machine Machine, DateOnly ProductionDate, int ShiftId, bool IsCancelled, string OperatorName,
+        MachineStart? Start = null, DowntimeRecord? Downtime = null, ProductionRecord? Closing = null);
+
+    private static async Task<Target?> LoadTargetAsync(MesDbContext db, HistoryKind kind, long id)
+    {
+        switch (kind)
+        {
+            case HistoryKind.Start:
+                var s = await db.MachineStarts.Include(x => x.Machine).FirstOrDefaultAsync(x => x.Id == id);
+                return s is null ? null : new Target(s.Machine, s.ProductionDate, s.ShiftId, s.IsCancelled, s.OperatorName, Start: s);
+            case HistoryKind.Downtime:
+                var d = await db.DowntimeRecords.Include(x => x.Machine).FirstOrDefaultAsync(x => x.Id == id);
+                return d is null ? null : new Target(d.Machine, d.ProductionDate, d.ShiftId, d.IsCancelled, d.OperatorName, Downtime: d);
+            case HistoryKind.Closing:
+                var r = await db.ProductionRecords.Include(x => x.Machine).FirstOrDefaultAsync(x => x.Id == id);
+                return r is null ? null : new Target(r.Machine, r.ProductionDate, r.ShiftId, r.IsCancelled, r.OperatorName, Closing: r);
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>Düzeltme hakkı: kayıt içinde bulunulan vardiyaya ait ya da kullanıcı geçmişi düzeltebilir (hat mühendisi / yönetici).</summary>
+    private async Task<bool> CanEditAsync(MesDbContext db, CurrentUserInfo actor, Target target)
+    {
+        if (!await InScopeAsync(target.Machine)) return false;
+        if (await _guard.HasAsync(actor, PermissionKeys.ProductionEditPast) || await _guard.HasAsync(actor, PermissionKeys.ProductionDelete)) return true;
+        var current = await GetCurrentShiftAsync(db);
+        return current is { } c && c.ProductionDate == target.ProductionDate && c.Shift.Id == target.ShiftId;
+    }
+
+    private async Task<bool> InScopeAsync(Machine machine) =>
+        (await _access.GetCurrentAsync()).CanSeeMachine(machine.Id, machine.LineId);
+
+    private async Task<(Shift Shift, DateOnly ProductionDate)?> GetCurrentShiftAsync(MesDbContext db)
+    {
+        var shifts = await db.Shifts.AsNoTracking().ToListAsync();
+        return ShiftSchedule.Current(shifts, _clock.LocalNow);
+    }
+
+    private Task LogAsync(CurrentUserInfo actor, AuditAction action, string type, long id, object details) =>
+        _audit.LogAsync(new AuditEntry(action, type, id.ToString(), actor.UserId, actor.UserName, details));
+}

@@ -1,0 +1,99 @@
+@page "/Account/Login"
+@layout Mes.Web.Components.Layout.AuthLayout
+@attribute [AllowAnonymous]
+@inject IAccountService Account
+@inject NavigationManager Nav
+
+@* Render modu verilmedi = statik SSR. Giriş çerezi yazmak normal bir HTTP isteği ister. *@
+
+<PageTitle>Giriş · @Branding.CompanyName</PageTitle>
+
+@{
+    const string input = "w-full bg-white/10 border border-white/20 rounded-xl p-3 text-lg font-bold text-white placeholder:text-slate-500 focus:border-slate-400 outline-none transition-all";
+}
+
+<div class="text-center mb-8">
+    <div class="flex justify-center mb-6">
+        <CompanyLogo />
+    </div>
+    <h1 class="text-4xl font-black text-white tracking-tight">@Branding.CompanyName.ToUpper(ProductionLabels.Tr)</h1>
+    <p class="text-lg text-slate-400 mt-2 font-medium">Fabrika Yönetim Paneli</p>
+</div>
+
+<div class="bg-white/5 backdrop-blur-sm border border-white/10 rounded-2xl p-8 shadow-2xl">
+    @if (errorMessage is not null)
+    {
+        <div class="mb-5 rounded-xl border border-red-500/40 bg-red-900/30 px-4 py-3 text-sm font-bold text-red-300" role="alert">@errorMessage</div>
+    }
+
+    <EditForm Model="Input" FormName="login" OnValidSubmit="LoginAsync" method="post" class="space-y-5">
+        <DataAnnotationsValidator />
+
+        <div>
+            <label for="email" class="block text-sm font-bold text-slate-300 mb-2">Email</label>
+            <InputText id="email" @bind-Value="Input.Email" type="email" autocomplete="username" placeholder="ornek@example.com" class="@input" />
+            <ValidationMessage For="() => Input.Email" class="mt-1 text-sm text-red-400" />
+        </div>
+
+        <div>
+            <label for="password" class="block text-sm font-bold text-slate-300 mb-2">Şifre</label>
+            <InputText id="password" type="password" @bind-Value="Input.Password" autocomplete="current-password" placeholder="•••••••••••" class="@input" />
+            <ValidationMessage For="() => Input.Password" class="mt-1 text-sm text-red-400" />
+        </div>
+
+        <button type="submit" class="w-full h-14 bg-slate-700 hover:bg-slate-600 text-white font-black text-lg rounded-xl transition-all flex items-center justify-center gap-2 border border-slate-600">
+            <NavIcon Name="logout" Class="w-5 h-5 rotate-180" /> GİRİŞ YAP
+        </button>
+    </EditForm>
+</div>
+
+@code {
+    [SupplyParameterFromForm(FormName = "login")]
+    private LoginModel Input { get; set; } = new();
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    // Statik SSR sayfası olduğu için HTTP isteği burada erişilebilir.
+    // RemoteIpAddress, güvenilir proxy ayarı varsa ForwardedHeaders middleware'inden geçmiş hâlidir.
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private string? errorMessage;
+
+    private Mes.Application.Security.ClientInfo Client => new(
+        HttpContext.Connection.RemoteIpAddress?.ToString(),
+        HttpContext.Request.Headers.UserAgent.ToString());
+
+    private async Task LoginAsync()
+    {
+        var result = await Account.LoginAsync(Input.Email, Input.Password, Client);
+        HandleResult(result);
+    }
+
+    private void HandleResult(LoginResult result)
+    {
+        if (result == LoginResult.Succeeded)
+        {
+            Nav.NavigateTo(SafeReturnUrl);
+            return;
+        }
+
+        // Şifre, cevap HTML'ine geri yazılmasın (sayfa kaynağında görünmesin).
+        Input.Password = string.Empty;
+
+        // Hatalı şifre, olmayan kullanıcı, pasif ve kilitli hesap AYNI mesajı alır:
+        // farklı mesaj, hesabın var olup olmadığını ele verir (talimat §8).
+        errorMessage = result switch
+        {
+            LoginResult.IpBlocked => "Bu ağdan çok fazla hatalı giriş denemesi yapıldı. Lütfen daha sonra tekrar deneyin.",
+            _ => "Email veya şifre hatalı ya da hesap geçici olarak kilitli."
+        };
+    }
+
+    // Sadece kendi sitemize yönlendir: "returnUrl=https://kotu-site.com" ile açık yönlendirme (open redirect) olmasın.
+    private string SafeReturnUrl =>
+        !string.IsNullOrEmpty(ReturnUrl) && ReturnUrl.StartsWith('/') && !ReturnUrl.StartsWith("//") && !ReturnUrl.StartsWith("/\\")
+            ? ReturnUrl
+            : "/";
+}

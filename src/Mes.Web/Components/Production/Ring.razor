@@ -1,0 +1,20 @@
+@* Yüzde halkası: conic-gradient ile çizilir, JavaScript gerekmez. *@
+<div class="ring @Size" style="--pct:@(ProductionLabels.Bar(Ratio).ToString(System.Globalization.CultureInfo.InvariantCulture)); --ring-color:@Color"
+     role="img" aria-label="@Label @ProductionLabels.Pct(Ratio)">
+    <div class="ring-inner">
+        <span class="ring-value">@ProductionLabels.Pct(Ratio)</span>
+        @if (!string.IsNullOrEmpty(Label))
+        {
+            <span class="ring-label">@Label</span>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public double? Ratio { get; set; }
+    [Parameter] public string Color { get; set; } = "var(--accent)";
+    [Parameter] public string? Label { get; set; }
+
+    /// <summary>"" (normal), "ring--sm" veya "ring--lg".</summary>
+    [Parameter] public string Size { get; set; } = string.Empty;
+}

@@ -1,0 +1,66 @@
+@if (Items.Count == 0)
+{
+    <p class="muted">Kayıt yok.</p>
+}
+else
+{
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Başlangıç</th><th>Bitiş</th><th>Süre</th>
+                    @if (ShowMachine)
+                    {
+                        <th>Makine</th>
+                    }
+                    <th>Neden</th><th>Operatör</th><th>Not / Çözüm</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var d in Items.Take(Take))
+                {
+                    <tr>
+                        <td class="nowrap">@d.StartedAtLocal.ToString("dd.MM HH:mm")</td>
+                        <td class="nowrap">
+                            @if (d.EndedAtLocal is { } end)
+                            {
+                                @end.ToString("HH:mm")
+                            }
+                            else
+                            {
+                                <span class="badge badge-warn">Devam ediyor</span>
+                            }
+                        </td>
+                        <td class="nowrap">@ProductionLabels.Minutes(d.Minutes)</td>
+                        @if (ShowMachine)
+                        {
+                            <td>@d.MachineName</td>
+                        }
+                        <td>@d.Reason</td>
+                        <td>@d.OperatorName</td>
+                        <td class="details">
+                            @if (!string.IsNullOrEmpty(d.Note))
+                            {
+                                <div>Not: @d.Note</div>
+                            }
+                            @if (!string.IsNullOrEmpty(d.Resolution))
+                            {
+                                <div>Çözüm: @d.Resolution</div>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (Items.Count > Take)
+    {
+        <p class="muted">Son @Take kayıt gösteriliyor (toplam @Items.Count).</p>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<DowntimeItem> Items { get; set; } = [];
+    [Parameter] public bool ShowMachine { get; set; } = true;
+    [Parameter] public int Take { get; set; } = 50;
+}

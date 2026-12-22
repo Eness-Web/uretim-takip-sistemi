@@ -1,0 +1,260 @@
+@page "/reports"
+@attribute [Authorize(Policy = PermissionKeys.ReportsView)]
+@rendermode InteractiveServer
+@inject IProductionReportService ReportService
+@inject Mes.Application.Common.IPlantClock Clock
+@inject NavigationManager Nav
+
+<PageTitle>Raporlar · @Branding.CompanyName</PageTitle>
+
+@* Başlık *@
+<div class="-mx-6 -mt-6 border-b border-slate-800 px-6 py-3 flex items-center justify-between flex-wrap gap-3">
+    <h2 class="text-xl font-black">Raporlar</h2>
+    <div class="flex items-center gap-2 flex-wrap">
+        <div class="flex bg-slate-800 rounded-xl p-1">
+            <button @onclick="() => Go(false, end, machineName)" class="px-4 py-1.5 rounded-lg text-xs font-bold transition-all @(!monthly ? "bg-slate-600 text-white" : "text-slate-400")">Haftalık</button>
+            <button @onclick="() => Go(true, end, machineName)" class="px-4 py-1.5 rounded-lg text-xs font-bold transition-all @(monthly ? "bg-slate-600 text-white" : "text-slate-400")">Aylık</button>
+        </div>
+        <div class="flex items-center gap-1">
+            <button @onclick="() => Go(monthly, end.AddDays(-Span), machineName)" class="w-8 h-8 bg-slate-800 hover:bg-slate-700 rounded-lg flex items-center justify-center" aria-label="Önceki dönem">
+                <NavIcon Name="left" />
+            </button>
+            <label class="relative bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-300 cursor-pointer">
+                @start.ToString("dd MMM", ProductionLabels.Tr) — @end.ToString("dd MMM yyyy", ProductionLabels.Tr)
+                <input type="date" value="@end.ToString("yyyy-MM-dd")" max="@Clock.Today.ToString("yyyy-MM-dd")" @onchange="OnDatePicked"
+                       onclick="try{this.showPicker()}catch(e){}" class="absolute inset-0 opacity-0 cursor-pointer w-full" aria-label="Bitiş tarihi" />
+            </label>
+            <button @onclick="() => Go(monthly, end.AddDays(Span), machineName)" disabled="@(end >= Clock.Today)" class="w-8 h-8 bg-slate-800 hover:bg-slate-700 rounded-lg flex items-center justify-center disabled:opacity-30" aria-label="Sonraki dönem">
+                <NavIcon Name="right" />
+            </button>
+        </div>
+    </div>
+</div>
+
+@* Makine seçici: her hattın aynı adlı makinesi birlikte gelir *@
+<div class="-mx-6 px-6 py-3 border-b border-slate-800 flex items-center gap-2 flex-wrap">
+    <p class="text-xs text-slate-500 font-bold">MAKİNE:</p>
+    <button @onclick="() => Go(monthly, end, null)" class="px-4 py-1.5 rounded-xl text-xs font-bold transition-all @(machineName is null ? "bg-lime-600 text-white" : "bg-slate-800 text-slate-400 hover:text-white")">Hepsi</button>
+    @foreach (var n in machineNames)
+    {
+        <button @onclick="() => Go(monthly, end, n.Name)" class="px-4 py-1.5 rounded-xl text-xs font-bold transition-all @(machineName == n.Name ? "bg-lime-600 text-white" : "bg-slate-800 text-slate-400 hover:text-white")">
+            @n.Name<span class="ml-1 opacity-60">(@n.Count)</span>
+        </button>
+    }
+</div>
+
+@* Excel: dosyayı /reports/export üretir (yetki ve erişim alanı orada da kontrol edilir) *@
+<div class="-mx-6 px-6 py-3 border-b border-slate-800 flex items-center gap-2 flex-wrap">
+    <p class="text-xs text-slate-500 font-bold">EXCEL:</p>
+    <input type="date" @bind="exportFrom" max="@Clock.Today.ToString("yyyy-MM-dd")" class="bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-300" aria-label="Excel başlangıç tarihi" />
+    <span class="text-slate-500 text-xs">—</span>
+    <input type="date" @bind="exportTo" max="@Clock.Today.ToString("yyyy-MM-dd")" class="bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-300" aria-label="Excel bitiş tarihi" />
+    @if (ReportExport.Validate(exportFrom, exportTo, Clock.Today) is { } exportError)
+    {
+        <span class="text-xs text-red-300 font-bold" role="alert">@exportError</span>
+    }
+    else
+    {
+        @foreach (var kind in Enum.GetValues<ReportExportKind>())
+        {
+            <a href="@ExportUrl(kind)" download class="px-4 py-1.5 rounded-xl text-xs font-bold transition-all bg-slate-800 text-slate-400 hover:text-white">@ReportExport.Title(kind)</a>
+        }
+    }
+</div>
+
+@if (report is null)
+{
+    <div class="flex items-center justify-center h-64 text-slate-400">Yükleniyor...</div>
+}
+else
+{
+    var t = report.Total;
+    var rows = report.Lines.SelectMany(l => l.Machines).ToList();
+    var activeCount = rows.Count(HasData);
+    <div class="pt-6 space-y-6">
+        @* Özet *@
+        <div class="grid grid-cols-3 gap-4">
+            <div class="bg-[#0f172a] border border-slate-700 rounded-2xl p-5">
+                <p class="text-xs text-slate-500 mb-1">Toplam Duruş Süresi</p>
+                <p class="text-4xl font-black text-red-400">@Math.Round(t.DowntimeMinutes) dk</p>
+                <p class="text-slate-600 text-xs mt-1">@report.DowntimeCount kez | @((Math.Round(t.DowntimeMinutes / 60 * 10) / 10).ToString("0.#", ProductionLabels.Tr)) saat</p>
+            </div>
+            <div class="bg-[#0f172a] border border-slate-700 rounded-2xl p-5">
+                <p class="text-xs text-slate-500 mb-1">Toplam Üretim</p>
+                <p class="text-4xl font-black text-blue-400">@(t.GoodQuantity > 0 ? Tw.Kg(t.GoodQuantity) : "—")</p>
+                <p class="text-slate-600 text-xs mt-1">@(t.GoodQuantity > 0 ? (machineName is null ? "adet" : "adet (hattın tamamı)") : "Kapanış verisi yok")</p>
+            </div>
+            <div class="bg-[#0f172a] border border-slate-700 rounded-2xl p-5">
+                <p class="text-xs text-slate-500 mb-1">Aktif Makine</p>
+                <p class="text-4xl font-black text-lime-400">@activeCount</p>
+                <p class="text-slate-600 text-xs mt-1">/ @rows.Count toplam</p>
+            </div>
+        </div>
+
+        @* Makine kartları — hat bazlı *@
+        @foreach (var line in report.Lines)
+        {
+            if (line.Machines.Count == 0) continue;
+            var active = line.Machines.Where(HasData).ToList();
+            <div>
+                <div class="flex items-center gap-3 mb-3">
+                    <h3 class="font-black text-sm" style="color:@line.Color">@line.Name.ToUpper(ProductionLabels.Tr)</h3>
+                    @if (active.Count == 0)
+                    {
+                        <span class="text-xs bg-slate-800 text-slate-500 px-2 py-0.5 rounded-full">Bu dönemde veri yok</span>
+                    }
+                </div>
+                @if (active.Count > 0)
+                {
+                    <div class="grid grid-cols-4 gap-4">
+                        @foreach (var m in active)
+                        {
+                            var eff = m.Efficiency ?? 0;
+                            <a href="production/machine/@m.Id" class="block bg-[#0f172a] border border-slate-700 rounded-2xl p-5 hover:border-slate-500 transition-all">
+                                <div class="flex items-center justify-between mb-3">
+                                    <div>
+                                        <span class="text-xs font-bold px-2 py-0.5 rounded-full mb-1 inline-block" style="background-color:@(line.Color)30;color:@line.Color">@line.Name</span>
+                                        <h3 class="font-black text-slate-200">@m.Name</h3>
+                                    </div>
+                                    <span class="text-2xl font-black @Tw.EffText(eff)">@Tw.Pct(eff)</span>
+                                </div>
+                                <div class="w-full bg-slate-700 rounded-full h-2 mb-3">
+                                    <div class="h-2 rounded-full @Tw.EffBg(eff)" style="@Tw.Width(eff)"></div>
+                                </div>
+                                <div class="grid grid-cols-3 gap-2 text-center">
+                                    <div class="bg-slate-800 rounded-lg p-2">
+                                        <p class="text-xs text-slate-500">Duruş</p>
+                                        <p class="text-red-400 font-black">@(m.DowntimeCount)×</p>
+                                    </div>
+                                    <div class="bg-slate-800 rounded-lg p-2">
+                                        <p class="text-xs text-slate-500">Süre</p>
+                                        <p class="text-orange-400 font-black">@(Math.Round(m.DowntimeMinutes))dk</p>
+                                    </div>
+                                    <div class="bg-slate-800 rounded-lg p-2">
+                                        <p class="text-xs text-slate-500">Üretim</p>
+                                        <p class="text-blue-400 font-black text-xs">@(m.Net > 0 ? $"{Tw.Kg(m.Net)} {ProductionLabels.Unit(m.Unit ?? CountUnit.Piece)}" : "—")</p>
+                                    </div>
+                                </div>
+                                @if (m.TopReason is not null)
+                                {
+                                    <div class="mt-2 bg-red-900/20 border border-red-800 rounded-lg p-2">
+                                        <p class="text-xs text-slate-500">En Sık Duruş</p>
+                                        <p class="text-xs text-red-300 font-bold truncate">⚠ @m.TopReason — @(Math.Round(m.TopReasonMinutes))dk</p>
+                                    </div>
+                                }
+                            </a>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="bg-[#0f172a] border border-slate-800 rounded-2xl p-8 text-center text-slate-600">
+                        <p class="font-bold">Bu dönemde veri bulunamadı</p>
+                    </div>
+                }
+            </div>
+        }
+
+        @* Duruş nedeni analizi *@
+        <div class="bg-[#0f172a] border border-slate-700 rounded-2xl p-5">
+            <h3 class="font-black text-slate-200 mb-4">
+                Duruş Nedeni Analizi — <span class="text-lime-400">@(machineName ?? "Tüm Makineler")</span>
+            </h3>
+            @if (report.Reasons.Count == 0)
+            {
+                <div class="flex items-center justify-center h-32 text-slate-600">
+                    <div class="text-center">
+                        <NavIcon Name="check" Class="w-8 h-8 text-green-600 mx-auto mb-2" />
+                        <p class="text-sm font-bold">Bu dönemde duruş yok</p>
+                    </div>
+                </div>
+            }
+            else
+            {
+                var reasons = report.Reasons.OrderByDescending(r => r.Minutes).Take(6).ToList();
+                var max = Math.Max(1, reasons[0].Minutes);
+                <div class="space-y-2">
+                    @for (var i = 0; i < reasons.Count; i++)
+                    {
+                        var r = reasons[i];
+                        <div class="flex items-center gap-3">
+                            <div class="w-28 text-right shrink-0">
+                                <p class="text-xs text-slate-300 font-semibold truncate" title="@r.Reason">@r.Reason</p>
+                            </div>
+                            <div class="flex-1 flex items-center gap-2">
+                                <div class="flex-1 bg-slate-700 rounded-full h-5 overflow-hidden">
+                                    <div class="h-5 rounded-full flex items-center justify-end pr-2 transition-all"
+                                         style="@Tw.Width(r.Minutes / max);background-color:@(i == 0 ? "#ef4444" : "#f97316");min-width:40px">
+                                        <span class="text-xs font-black text-white">@(Math.Round(r.Minutes))dk</span>
+                                    </div>
+                                </div>
+                                <span class="text-xs text-slate-500 w-8">@(r.Count)×</span>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "mode")] private string? ModeQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "end")] private string? EndQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "machine")] private string? MachineQuery { get; set; }
+
+    private bool monthly;
+    private DateOnly end;
+    private DateOnly start;
+    private string? machineName;
+    private ProductionReport? report;
+    private DateOnly exportFrom;
+    private DateOnly exportTo;
+    private (DateOnly, DateOnly) exportPeriod;
+    private IReadOnlyList<MachineNameCount> machineNames = [];
+
+    /// <summary>Eski uygulamadaki gibi kayan pencere: bitiş tarihinden geriye 7 (haftalık) ya da 30 (aylık) gün.</summary>
+    private int Span => monthly ? 30 : 7;
+
+    private static bool HasData(MachineReportRow m) => m.Efficiency is not null || m.DowntimeCount > 0 || m.Net > 0;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        monthly = string.Equals(ModeQuery, "monthly", StringComparison.OrdinalIgnoreCase);
+        end = DateOnly.TryParseExact(EndQuery, "yyyy-MM-dd", out var d) && d <= Clock.Today ? d : Clock.Today;
+        start = end.AddDays(-(Span - 1));
+        machineName = string.IsNullOrWhiteSpace(MachineQuery) ? null : MachineQuery;
+        if (exportPeriod != (start, end)) // makine filtresi değişince elle seçilen Excel aralığı korunur
+        {
+            exportPeriod = (start, end);
+            (exportFrom, exportTo) = (start, end);
+        }
+
+        report = null;
+        var period = new ReportPeriod(monthly ? ReportPeriodType.Monthly : ReportPeriodType.Weekly, start, end);
+        report = await ReportService.BuildAsync(period, machineName);
+        machineNames = report.MachineNames;
+    }
+
+    private void Go(bool toMonthly, DateOnly targetEnd, string? machine)
+    {
+        if (targetEnd > Clock.Today) targetEnd = Clock.Today;
+        var url = $"reports?mode={(toMonthly ? "monthly" : "weekly")}&end={targetEnd:yyyy-MM-dd}";
+        if (machine is not null) url += $"&machine={Uri.EscapeDataString(machine)}";
+        Nav.NavigateTo(url);
+    }
+
+    private string ExportUrl(ReportExportKind kind)
+    {
+        var url = $"reports/export?kind={kind}&from={exportFrom:yyyy-MM-dd}&to={exportTo:yyyy-MM-dd}";
+        return machineName is null ? url : url + $"&machine={Uri.EscapeDataString(machineName)}";
+    }
+
+    private void OnDatePicked(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", out var d))
+        {
+            Go(monthly, d, machineName);
+        }
+    }
+}

@@ -1,0 +1,8 @@
+@* Logo yer tutucusu. Gerçek logo gelirse sadece bu bileşen <img> ile değiştirilir. *@
+<div class="logo-placeholder @(Small ? "logo-placeholder--sm" : null)" role="img" aria-label="@Branding.LogoPlaceholder">
+    @Branding.LogoPlaceholder
+</div>
+
+@code {
+    [Parameter] public bool Small { get; set; }
+}

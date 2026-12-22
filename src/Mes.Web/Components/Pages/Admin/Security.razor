@@ -1,0 +1,282 @@
+﻿@page "/admin/security"
+@attribute [Authorize(Policy = PermissionKeys.SecurityView)]
+@rendermode InteractiveServer
+@using Mes.Application.Security
+@using Mes.Web.Display
+@inject ISecurityAdminService SecurityService
+@inject Mes.Application.Common.IPlantClock Clock
+
+<PageTitle>Güvenlik · @Branding.CompanyName</PageTitle>
+
+<div class="page-header">
+    <h1>Güvenlik</h1>
+    <button class="btn btn-ghost" @onclick="LoadAsync">Yenile</button>
+</div>
+
+@if (message is not null)
+{
+    <div class="alert @(isError ? null : "alert-success")" role="status">@message</div>
+}
+
+@if (blocks is null)
+{
+    <p class="muted">Yükleniyor…</p>
+}
+else
+{
+    @* ---- Engelli IP'ler ---- *@
+    <section class="card section-gap">
+        <h2>Engelli IP adresleri (@blocks.Count)</h2>
+        <p class="muted small">Geçici engeller süre dolunca kendiliğinden kalkar. Kalıcı engeli sadece yönetici kaldırabilir.
+            Fabrikada birçok kişi aynı IP'den çıkabilir; bir IP'yi kalıcı engellemeden önce bunu düşünün.</p>
+
+        @if (canManage)
+        {
+            <div class="inline-form">
+                <input @bind="newIp" placeholder="IP adresi (ör. 203.0.113.7)" aria-label="IP adresi" maxlength="45" />
+                <input @bind="newReason" placeholder="Engel nedeni" aria-label="Engel nedeni" maxlength="200" />
+                <button class="btn btn-danger btn-inline" disabled="@busy" @onclick="BlockAsync">Kalıcı engelle</button>
+            </div>
+        }
+
+        @if (blocks.Count == 0)
+        {
+            <p class="muted">Engelli IP yok.</p>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead><tr><th>IP</th><th>Tür</th><th>Engellendi</th><th>Bitiş</th><th>Neden</th><th>Koyan</th>@if (canManage) { <th class="col-actions">İşlem</th> }</tr></thead>
+                    <tbody>
+                        @foreach (var b in blocks)
+                        {
+                            <tr>
+                                <td class="nowrap"><strong>@b.IpAddress</strong></td>
+                                <td><span class="badge @(b.IsPermanent ? "badge-warn" : "badge-muted")">@(b.IsPermanent ? "Kalıcı" : "Geçici")</span></td>
+                                <td class="nowrap">@Local(b.BlockedAtUtc)</td>
+                                <td class="nowrap">@(b.ExpiresAtUtc is { } e ? Local(e) : "—")</td>
+                                <td>@b.Reason</td>
+                                <td>@b.BlockedBy</td>
+                                @if (canManage)
+                                {
+                                    <td class="col-actions"><button class="btn btn-ghost" disabled="@busy" @onclick="() => UnblockAsync(b)">Engeli kaldır</button></td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    @* ---- Aktif oturumlar ---- *@
+    <section class="card section-gap">
+        <h2>Aktif oturumlar (@sessions!.Count)</h2>
+        <p class="muted small">Her cihaz ayrı oturumdur. 30 dakika etkileşim olmayan oturum kapanır; "süre sınırı yok" yetkisi olanlar hariç.
+            Sonlandırılan oturumun açık sayfası en geç 1 dakika içinde giriş ekranına döner.</p>
+        @if (sessions.Count == 0)
+        {
+            <p class="muted">Aktif oturum yok.</p>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead><tr><th>Kullanıcı</th><th>Giriş</th><th>Son aktivite</th><th>IP</th><th>Cihaz</th><th>Süre</th>@if (canManage) { <th class="col-actions">İşlem</th> }</tr></thead>
+                    <tbody>
+                        @foreach (var s in sessions)
+                        {
+                            <tr>
+                                <td>@s.FullName<br /><span class="muted small">@s.Email</span></td>
+                                <td class="nowrap">@Local(s.CreatedAtUtc)</td>
+                                <td class="nowrap">@Local(s.LastActivityAtUtc)</td>
+                                <td class="nowrap">@s.IpAddress</td>
+                                <td title="@s.UserAgent">@DeviceLabel.From(s.UserAgent)</td>
+                                <td><span class="badge @(s.IdleTimeoutExempt ? "badge-warn" : "badge-muted")">@(s.IdleTimeoutExempt ? "Sınırsız" : "30 dk")</span></td>
+                                @if (canManage)
+                                {
+                                    <td class="col-actions">
+                                        @if (s.Id == currentSessionId)
+                                        {
+                                            <span class="muted small">Bu oturum</span>
+                                        }
+                                        else
+                                        {
+                                            <button class="btn btn-ghost" disabled="@busy" @onclick="() => EndSessionAsync(s)">Sonlandır</button>
+                                        }
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    @* ---- Kilitli hesaplar ---- *@
+    <section class="card section-gap">
+        <h2>Kilitli hesaplar (@locked!.Count)</h2>
+        <p class="muted small">5 hatalı şifre denemesinden sonra hesap 10 dakika kilitlenir.</p>
+        @if (locked.Count == 0)
+        {
+            <p class="muted">Kilitli hesap yok.</p>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead><tr><th>Ad Soyad</th><th>E-posta</th><th>Kilit bitişi</th>@if (canManage) { <th class="col-actions">İşlem</th> }</tr></thead>
+                    <tbody>
+                        @foreach (var a in locked)
+                        {
+                            <tr>
+                                <td>@a.FullName</td>
+                                <td>@a.Email</td>
+                                <td class="nowrap">@Local(a.LockedUntilUtc)</td>
+                                @if (canManage)
+                                {
+                                    <td class="col-actions"><button class="btn btn-ghost" disabled="@busy" @onclick="() => UnlockAsync(a)">Kilidi aç</button></td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    @* ---- Güvenlik olayları ---- *@
+    <section class="card section-gap">
+        <h2>Güvenlik olayları</h2>
+        @if (events!.Count == 0)
+        {
+            <p class="muted">Kayıt yok.</p>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead><tr><th>Zaman</th><th>Olay</th><th>IP</th><th>E-posta</th><th>Ayrıntı</th></tr></thead>
+                    <tbody>
+                        @foreach (var e in events)
+                        {
+                            <tr>
+                                <td class="nowrap">@Local(e.OccurredAtUtc)</td>
+                                <td><span class="badge @SecurityLabels.EventBadge(e.Type)">@SecurityLabels.Event(e.Type)</span></td>
+                                <td class="nowrap">@(e.IpAddress ?? "—")</td>
+                                <td>@(e.Email ?? "—")</td>
+                                <td>@e.Details</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    @* ---- Giriş denemeleri ---- *@
+    <section class="card section-gap">
+        <div class="page-header">
+            <h2>Son giriş denemeleri</h2>
+            <label class="small"><input type="checkbox" @bind="failedOnly" @bind:after="LoadAttemptsAsync" /> Sadece başarısızlar</label>
+        </div>
+        @if (attempts!.Count == 0)
+        {
+            <p class="muted">Kayıt yok.</p>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead><tr><th>Zaman</th><th>E-posta</th><th>IP</th><th>Sonuç</th></tr></thead>
+                    <tbody>
+                        @foreach (var a in attempts)
+                        {
+                            <tr>
+                                <td class="nowrap">@Local(a.AttemptedAtUtc)</td>
+                                <td>@a.Email</td>
+                                <td class="nowrap">@a.IpAddress</td>
+                                <td><span class="badge @(a.Succeeded ? "badge-muted" : "badge-warn")">@SecurityLabels.Failure(a.FailureReason)</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthTask { get; set; } = default!;
+    [Inject] private IAuthorizationService AuthService { get; set; } = default!;
+
+    private IReadOnlyList<BlockedIpItem>? blocks;
+    private IReadOnlyList<LockedAccountItem>? locked;
+    private IReadOnlyList<ActiveSessionItem>? sessions;
+    private Guid? currentSessionId;
+    private IReadOnlyList<SecurityEventItem>? events;
+    private IReadOnlyList<LoginAttemptItem>? attempts;
+    private bool canManage;
+    private bool failedOnly = true;
+    private bool busy;
+    private string? newIp;
+    private string? newReason;
+    private string? message;
+    private bool isError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthTask).User;
+        canManage = (await AuthService.AuthorizeAsync(user, PermissionKeys.SecurityManage)).Succeeded;
+        currentSessionId = Guid.TryParse(user.FindFirst(SessionClaimTypes.SessionId)?.Value, out var sid) ? sid : null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        blocks = await SecurityService.GetActiveBlocksAsync();
+        sessions = await SecurityService.GetActiveSessionsAsync();
+        locked = await SecurityService.GetLockedAccountsAsync();
+        events = await SecurityService.GetSecurityEventsAsync();
+        await LoadAttemptsAsync();
+    }
+
+    private async Task LoadAttemptsAsync() => attempts = await SecurityService.GetLoginAttemptsAsync(failedOnly);
+
+    private string Local(DateTime utc) => Clock.ToLocal(utc).ToString("dd.MM.yyyy HH:mm:ss");
+
+    private async Task RunAsync(Func<Task<Mes.Application.Common.OperationResult>> action, string ok)
+    {
+        busy = true;
+        try
+        {
+            var result = await action();
+            message = result.Succeeded ? ok : string.Join(" ", result.Errors);
+            isError = !result.Succeeded;
+            await LoadAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task BlockAsync()
+    {
+        await RunAsync(() => SecurityService.BlockIpAsync(newIp ?? "", newReason ?? ""), $"{newIp} kalıcı olarak engellendi.");
+        if (!isError)
+        {
+            newIp = null;
+            newReason = null;
+        }
+    }
+
+    private Task UnblockAsync(BlockedIpItem b) => RunAsync(() => SecurityService.UnblockIpAsync(b.Id), $"{b.IpAddress} engeli kaldırıldı.");
+
+    private Task EndSessionAsync(ActiveSessionItem s) =>
+        RunAsync(() => SecurityService.EndSessionAsync(s.Id), $"{s.FullName} kullanıcısının oturumu sonlandırıldı.");
+
+    private Task UnlockAsync(LockedAccountItem a) => RunAsync(() => SecurityService.UnlockAccountAsync(a.UserId), $"{a.FullName} hesabının kilidi açıldı.");
+}

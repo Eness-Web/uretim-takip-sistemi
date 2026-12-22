@@ -1,0 +1,27 @@
+﻿@page "/"
+
+<PageTitle>Ana Sayfa · @Branding.CompanyName</PageTitle>
+
+<AuthorizeView Policy="@PermissionKeys.ProductionView">
+    <Authorized>
+        <FactoryDashboard @rendermode="InteractiveServer" />
+    </Authorized>
+    <NotAuthorized>
+        <h1>Hoş geldin</h1>
+        <p class="muted">Soldaki menüden yetkili olduğun ekranlara geçebilirsin.</p>
+
+        @* Yetki kontrolünün canlı örneği: rol adına değil, yetki anahtarına bakılıyor. *@
+        <section class="card">
+            <h2>Yetkilerin</h2>
+            <ul class="perm-list">
+                @foreach (var def in PermissionCatalog.All)
+                {
+                    <AuthorizeView Policy="@def.Key" Context="perm">
+                        <Authorized><li class="perm-yes">✔ @def.Name</li></Authorized>
+                        <NotAuthorized><li class="perm-no">✖ @def.Name</li></NotAuthorized>
+                    </AuthorizeView>
+                }
+            </ul>
+        </section>
+    </NotAuthorized>
+</AuthorizeView>

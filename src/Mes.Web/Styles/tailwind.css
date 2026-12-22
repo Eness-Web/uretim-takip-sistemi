@@ -1,0 +1,17 @@
+/* Tailwind kaynağı. Çıktı: wwwroot/tailwind.css (npm run css ile üretilir, repoya derlenmiş hâli de girer). */
+@import "tailwindcss" source(none);
+
+@source "../Components";
+@source "../Display";
+
+/* Kullanıcı/rol/denetim gibi eski sayfaların sınıfları. "components" katmanında: Tailwind sınıfları her zaman üstün gelir. */
+@import "./legacy.css" layer(components);
+
+@theme {
+  --font-sans: "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+}
+
+@layer base {
+  html, body { background: #0a0f1e; color: #fff; }
+  button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }
+}

@@ -1,0 +1,21 @@
+@* Yuvarlak yüzde göstergesi (eski uygulamadaki CircleGauge). Value: 0-100. *@
+@{
+    const double r = 38;
+    var circ = 2 * Math.PI * r;
+    var offset = circ - Math.Clamp(Value, 0, 100) / 100 * circ;
+}
+<svg width="@Size" height="@Size" viewBox="0 0 100 100" class="shrink-0">
+    <circle cx="50" cy="50" r="@r" fill="none" stroke="#1e293b" stroke-width="10" />
+    <circle cx="50" cy="50" r="@r" fill="none" stroke="@Color" stroke-width="10"
+            stroke-dasharray="@circ.ToString("0.###", Inv)" stroke-dashoffset="@offset.ToString("0.###", Inv)"
+            stroke-linecap="round" transform="rotate(-90 50 50)" style="transition: stroke-dashoffset 1s ease" />
+    @((MarkupString)$"<text x=\"50\" y=\"54\" text-anchor=\"middle\" fill=\"white\" font-size=\"15\" font-weight=\"900\">%{Math.Round(Value):0}</text>")
+</svg>
+
+@code {
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    [Parameter] public double Value { get; set; }
+    [Parameter] public string Color { get; set; } = "#3b82f6";
+    [Parameter] public int Size { get; set; } = 120;
+}

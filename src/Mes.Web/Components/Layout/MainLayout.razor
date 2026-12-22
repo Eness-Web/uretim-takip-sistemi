@@ -1,0 +1,95 @@
+@inherits LayoutComponentBase
+
+@{
+    const string link = "flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold transition-all text-slate-400 hover:bg-slate-700 hover:text-white [&.active]:bg-blue-600 [&.active]:text-white [&.active]:hover:bg-blue-600";
+    const string sec = "text-slate-600 text-xs px-3 pt-3 pb-1 uppercase tracking-wider";
+}
+
+<div class="min-h-screen bg-slate-900 flex">
+    <aside class="w-48 bg-slate-900 border-r border-slate-700 flex flex-col fixed top-0 left-0 h-full z-50">
+        <a href="/" class="p-4 border-b border-slate-700 flex items-center gap-2">
+            <CompanyLogo Small="true" />
+            <span>
+                <span class="block text-white font-black text-sm">Fabrika Yönetim</span>
+                <span class="block text-slate-400 text-xs">Sistemi</span>
+            </span>
+        </a>
+
+        <nav class="flex-1 p-3 space-y-1 overflow-y-auto" aria-label="Ana menü">
+            <NavLink class="@link" href="" Match="NavLinkMatch.All"><NavIcon Name="home" /> Ana Sayfa</NavLink>
+            <AuthorizeView Policy="@PermissionKeys.ProductionRecord">
+                <NavLink class="@link" href="operator"><NavIcon Name="tablet" /> Operatör Ekranı</NavLink>
+            </AuthorizeView>
+
+            <AuthorizeView Policy="@PermissionKeys.ProductionView">
+                <p class="@sec">Hatlar</p>
+                <LineTree />
+            </AuthorizeView>
+
+            <AuthorizeView Policy="@PermissionKeys.TanksView">
+                <NavLink class="@link" href="tanks"><NavIcon Name="drop" /> Tanklar</NavLink>
+            </AuthorizeView>
+
+            <p class="@sec">Diğer</p>
+            <AuthorizeView Policy="@PermissionKeys.ProductionView">
+                <NavLink class="@link" href="capacities"><NavIcon Name="db" /> Kapasiteler</NavLink>
+            </AuthorizeView>
+            <AuthorizeView Policy="@PermissionKeys.ReportsView">
+                <NavLink class="@link" href="reports"><NavIcon Name="chart" /> Raporlar</NavLink>
+            </AuthorizeView>
+            <AuthorizeView Policy="@PermissionKeys.ProductionManage">
+                <NavLink class="@link" href="management"><NavIcon Name="building" /> Yönetim Merkezi</NavLink>
+            </AuthorizeView>
+
+            <AuthorizeView Policy="@PermissionKeys.UsersView">
+                <p class="@sec">Sistem</p>
+                <NavLink class="@link" href="admin/users"><NavIcon Name="users" /> Kullanıcılar</NavLink>
+            </AuthorizeView>
+            <AuthorizeView Policy="@PermissionKeys.RolesView">
+                <NavLink class="@link" href="admin/roles"><NavIcon Name="key" /> Roller ve Yetkiler</NavLink>
+            </AuthorizeView>
+            <AuthorizeView Policy="@PermissionKeys.AuditLogView">
+                <NavLink class="@link" href="admin/audit"><NavIcon Name="list" /> Denetim Kaydı</NavLink>
+            </AuthorizeView>
+            <AuthorizeView Policy="@PermissionKeys.SecurityView">
+                <NavLink class="@link" href="admin/security"><NavIcon Name="alert" /> Güvenlik</NavLink>
+            </AuthorizeView>
+        </nav>
+
+        <AuthorizeView>
+            <Authorized>
+                @{
+                    var name = context.User.FindFirst("full_name")?.Value ?? context.User.Identity?.Name ?? "";
+                    var role = context.User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
+                }
+                <div class="p-3 border-t border-slate-700">
+                    <div class="flex items-center gap-2 mb-2">
+                        <div class="w-7 h-7 rounded-full bg-blue-600 flex items-center justify-center text-xs font-black text-white shrink-0">
+                            @(name.Length > 0 ? char.ToUpper(name[0], ProductionLabels.Tr) : '?')
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-white text-xs font-bold truncate">@name</p>
+                            <p class="text-slate-400 text-xs truncate">@role</p>
+                        </div>
+                    </div>
+                    <form action="Account/Logout" method="post">
+                        <AntiforgeryToken />
+                        <button type="submit" class="w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs text-red-400 hover:bg-red-900/30 transition-all">
+                            <NavIcon Name="logout" Class="w-3 h-3" /> Çıkış Yap
+                        </button>
+                    </form>
+                </div>
+            </Authorized>
+        </AuthorizeView>
+    </aside>
+
+    <main class="flex-1 ml-48 min-w-0 min-h-screen bg-[#0a0f1e] text-white p-6">
+        @Body
+    </main>
+</div>
+
+<div id="blazor-error-ui">
+    Beklenmeyen bir hata oluştu.
+    <a href="" class="reload">Yenile</a>
+    <a class="dismiss">🗙</a>
+</div>

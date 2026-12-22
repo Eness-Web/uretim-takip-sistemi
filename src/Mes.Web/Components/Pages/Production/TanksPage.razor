@@ -1,0 +1,200 @@
+@page "/tanks"
+@attribute [Authorize(Policy = PermissionKeys.TanksView)]
+@rendermode InteractiveServer
+@inject ITankService Tanks
+
+<PageTitle>Tanklar · @Branding.CompanyName</PageTitle>
+
+<div class="-mx-6 -mt-6 border-b border-slate-800 px-6 py-3">
+    <h2 class="text-xl font-black text-white">Tanklar</h2>
+    <p class="text-slate-400 text-sm">KG bazında doluluk ve basınç seviyeleri</p>
+</div>
+
+<div class="p-2">
+    <div class="flex items-end justify-center gap-16 py-8 flex-wrap">
+        @foreach (var tank in tanks)
+        {
+            var isN2 = tank.Gas == GasType.Nitrogen;
+            var color = Tw.TankColor(tank.FillRatio);
+            var glow = tank.FillRatio >= 0.6 ? "shadow-green-500/20" : tank.FillRatio >= 0.3 ? "shadow-orange-500/20" : "shadow-red-500/20";
+            var pct = ProductionLabels.Bar(tank.FillRatio);
+            var top = 30 + 240 - pct / 100 * 240;
+            <div class="flex flex-col items-center gap-4">
+                <div class="text-center">
+                    <p class="font-black text-lg" style="color:@(isN2 ? "#4ade80" : "#38bdf8")">@tank.Name.ToUpper(ProductionLabels.Tr)</p>
+                    <p class="text-slate-400 text-sm">Kapasite: @Tw.Kg(tank.CapacityKg) KG</p>
+                </div>
+
+                <div class="relative shadow-2xl @glow">
+                    <svg width="160" height="320" viewBox="0 0 160 320" role="img" aria-label="@tank.Name doluluk @Tw.Pct(tank.FillRatio)">
+                        <defs>
+                            <linearGradient id="tank-@tank.Id" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="@color" stop-opacity="0.9" />
+                                <stop offset="100%" stop-color="@color" stop-opacity="0.5" />
+                            </linearGradient>
+                            <linearGradient id="shine-@tank.Id" x1="0" y1="0" x2="1" y2="0">
+                                <stop offset="0%" stop-color="white" stop-opacity="0.1" />
+                                <stop offset="40%" stop-color="white" stop-opacity="0.05" />
+                                <stop offset="100%" stop-color="white" stop-opacity="0" />
+                            </linearGradient>
+                            <clipPath id="clip-@tank.Id"><rect x="10" y="30" width="140" height="240" rx="8" /></clipPath>
+                        </defs>
+                        <rect x="35" y="280" width="12" height="35" fill="#334155" rx="2" />
+                        <rect x="113" y="280" width="12" height="35" fill="#334155" rx="2" />
+                        <rect x="25" y="272" width="110" height="12" fill="#475569" rx="4" />
+                        <rect x="10" y="30" width="140" height="248" fill="#1e293b" rx="10" stroke="#334155" stroke-width="2" />
+                        <g clip-path="url(#clip-@tank.Id)">
+                            <rect x="10" y="@F(top)" width="140" height="@F(pct / 100 * 240)" fill="url(#tank-@tank.Id)" />
+                            <ellipse cx="80" cy="@F(top)" rx="70" ry="6" fill="@color" opacity="0.7" />
+                        </g>
+                        <rect x="10" y="30" width="140" height="248" fill="url(#shine-@tank.Id)" rx="10" />
+                        <ellipse cx="80" cy="30" rx="70" ry="12" fill="#334155" stroke="#475569" stroke-width="2" />
+                        <ellipse cx="80" cy="30" rx="50" ry="8" fill="#475569" />
+                        <rect x="70" y="5" width="20" height="28" fill="#475569" rx="3" />
+                        <rect x="65" y="3" width="30" height="6" fill="#64748b" rx="2" />
+                        <rect x="70" y="278" width="20" height="15" fill="#475569" rx="3" />
+                        @foreach (var v in new[] { 0, 25, 50, 75, 100 })
+                        {
+                            var y = 30 + 240 - v / 100.0 * 240;
+                            <g>
+                                <line x1="150" y1="@F(y)" x2="155" y2="@F(y)" stroke="#475569" stroke-width="1" />
+                                @((MarkupString)$"<text x=\"158\" y=\"{F(y + 4)}\" fill=\"#64748b\" font-size=\"8\">%{v}</text>")
+                            </g>
+                        }
+                        @((MarkupString)$"<text x=\"80\" y=\"130\" text-anchor=\"middle\" fill=\"white\" font-size=\"28\" font-weight=\"900\" opacity=\"0.3\">{ProductionLabels.Gas(tank.Gas)}</text>")
+                        @((MarkupString)$"<text x=\"80\" y=\"190\" text-anchor=\"middle\" fill=\"white\" font-size=\"20\" font-weight=\"900\">{Tw.Pct(tank.FillRatio)}</text>")
+                        @((MarkupString)$"<text x=\"80\" y=\"215\" text-anchor=\"middle\" fill=\"white\" font-size=\"12\" opacity=\"0.7\">{Tw.Kg(tank.CurrentKg)} KG</text>")
+                    </svg>
+                </div>
+
+                <div class="bg-slate-800 border border-slate-700 rounded-xl p-4 w-48 space-y-2">
+                    <div class="flex justify-between text-sm"><span class="text-slate-400">Doluluk</span><span class="font-black" style="color:@color">@Tw.Pct(tank.FillRatio)</span></div>
+                    <div class="flex justify-between text-sm"><span class="text-slate-400">Miktar</span><span class="text-white font-bold">@Tw.Kg(tank.CurrentKg) KG</span></div>
+                    <div class="flex justify-between text-sm"><span class="text-slate-400">Kapasite</span><span class="text-slate-300">@Tw.Kg(tank.CapacityKg) KG</span></div>
+                    <div class="flex justify-between text-sm"><span class="text-slate-400">Basınç</span><span class="text-white font-bold">@tank.PressureBar.ToString("0.#", ProductionLabels.Tr) BAR</span></div>
+                    <div class="w-full bg-slate-700 rounded-full h-2 mt-1">
+                        <div class="h-2 rounded-full transition-all" style="@Tw.Width(tank.FillRatio);background-color:@color"></div>
+                    </div>
+                    <p class="text-slate-500 text-xs text-center">Son güncelleme: @tank.UpdatedAtLocal.ToString("HH:mm")</p>
+                    @if (canManage)
+                    {
+                        <button @onclick="() => Edit(tank)" class="w-full py-2 rounded-lg font-bold text-sm transition-all mt-1"
+                                style="background-color:@(color)20;color:@color;border:1px solid @(color)40">Güncelle</button>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="mt-8 bg-slate-800/50 border border-slate-700 rounded-2xl p-6">
+        <h3 class="font-black text-slate-300 mb-4">Tank Özeti</h3>
+        <table class="w-full text-sm">
+            <thead>
+                <tr class="border-b border-slate-700 text-slate-400">
+                    <th class="text-left p-3">Tank Adı</th>
+                    <th class="text-center p-3">Doluluk %</th>
+                    <th class="text-center p-3">Miktar (KG)</th>
+                    <th class="text-center p-3">Kapasite (KG)</th>
+                    <th class="text-center p-3">Basınç</th>
+                    <th class="text-center p-3">Son Güncelleme</th>
+                    <th class="text-center p-3">Güncelleyen</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var tank in tanks)
+                {
+                    var c = tank.FillRatio >= 0.6 ? "text-green-400" : tank.FillRatio >= 0.3 ? "text-orange-400" : "text-red-400";
+                    <tr class="border-b border-slate-700/50 hover:bg-slate-700/20">
+                        <td class="p-3 font-bold text-white">@tank.Name</td>
+                        <td class="p-3 text-center font-black text-lg @c">@Tw.Pct(tank.FillRatio)</td>
+                        <td class="p-3 text-center text-slate-300">@Tw.Kg(tank.CurrentKg) KG</td>
+                        <td class="p-3 text-center text-slate-400">@Tw.Kg(tank.CapacityKg) KG</td>
+                        <td class="p-3 text-center text-slate-300">@tank.PressureBar.ToString("0.#", ProductionLabels.Tr) BAR</td>
+                        <td class="p-3 text-center text-slate-400 text-xs">@tank.UpdatedAtLocal.ToString("dd.MM.yyyy HH:mm:ss")</td>
+                        <td class="p-3 text-center text-slate-400 text-xs">@tank.UpdatedByName</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@if (editing is not null)
+{
+    var cap = editing.CapacityKg > 0 ? editing.CapacityKg : 100000;
+    <div class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl p-6 w-full max-w-sm" role="dialog" aria-modal="true">
+            <h3 class="font-black text-xl mb-1">@editingName</h3>
+            <p class="text-slate-400 text-sm mb-5">KG cinsinden değer girin</p>
+            <div class="space-y-4">
+                <div>
+                    <label for="tank-cap" class="block text-sm font-bold text-slate-300 mb-2">Kapasite (KG)</label>
+                    <input id="tank-cap" type="number" @bind="editing.CapacityKg" @bind:event="oninput"
+                           class="w-full bg-slate-700 border border-slate-600 rounded-xl p-3 text-xl font-black text-white focus:border-blue-500 outline-none" />
+                </div>
+                <div>
+                    <label for="tank-kg" class="block text-sm font-bold text-slate-300 mb-2">Mevcut Miktar (KG)</label>
+                    <input id="tank-kg" type="number" min="0" max="@cap" @bind="editing.CurrentKg" @bind:event="oninput"
+                           class="w-full bg-slate-700 border border-slate-600 rounded-xl p-3 text-2xl font-black text-white focus:border-blue-500 outline-none" />
+                    <p class="text-slate-400 text-sm mt-1">= %@Math.Min(100, Math.Round(editing.CurrentKg * 100.0 / cap)) doluluk</p>
+                </div>
+                <div>
+                    <label for="tank-bar" class="block text-sm font-bold text-slate-300 mb-2">Basınç (BAR)</label>
+                    <input id="tank-bar" type="number" step="0.1" min="0" @bind="editing.PressureBar"
+                           class="w-full bg-slate-700 border border-slate-600 rounded-xl p-3 text-2xl font-black text-white focus:border-blue-500 outline-none" />
+                </div>
+                <div class="flex gap-3 pt-2">
+                    <button @onclick="SaveAsync" disabled="@saving" class="flex-1 h-12 bg-blue-600 hover:bg-blue-700 text-white font-black rounded-xl transition-all">
+                        @(saving ? "Kaydediliyor..." : "Kaydet")
+                    </button>
+                    <button @onclick="() => editing = null" class="px-5 h-12 bg-slate-700 hover:bg-slate-600 text-slate-300 font-bold rounded-xl transition-all">İptal</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<Toast @ref="toast" />
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthTask { get; set; } = default!;
+    [Inject] private IAuthorizationService Authz { get; set; } = default!;
+
+    private IReadOnlyList<TankItem> tanks = [];
+    private TankEditModel? editing;
+    private string editingName = string.Empty;
+    private bool saving;
+    private bool canManage;
+    private Toast toast = default!;
+
+    private static string F(double v) => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    protected override async Task OnInitializedAsync()
+    {
+        canManage = (await Authz.AuthorizeAsync((await AuthTask).User, PermissionKeys.TanksManage)).Succeeded;
+        tanks = await Tanks.GetAllAsync();
+    }
+
+    private void Edit(TankItem t)
+    {
+        editing = new TankEditModel { Id = t.Id, CapacityKg = t.CapacityKg, CurrentKg = t.CurrentKg, PressureBar = t.PressureBar };
+        editingName = t.Name;
+    }
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        var result = await Tanks.UpdateAsync(editing!);
+        saving = false;
+        if (!result.Succeeded)
+        {
+            toast.Show(string.Join(" ", result.Errors), isError: true);
+            return;
+        }
+
+        var cap = editing!.CapacityKg;
+        toast.Show($"Tank güncellendi! %{Math.Round(editing.CurrentKg * 100.0 / cap)} ({Tw.Kg(editing.CurrentKg)} KG)");
+        editing = null;
+        tanks = await Tanks.GetAllAsync();
+    }
+}

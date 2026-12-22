@@ -1,0 +1,31 @@
+@* Sağ altta beliren kısa bildirim (eski uygulamadaki sonner toast'larının karşılığı). Show(...) ile çağrılır, 3,5 sn sonra kaybolur. *@
+@implements IDisposable
+
+@if (text is not null)
+{
+    <div class="fixed bottom-6 right-6 z-[60] max-w-sm rounded-xl border px-4 py-3 text-sm font-semibold shadow-2xl @(error ? "bg-red-950 border-red-800 text-red-300" : "bg-slate-800 border-green-700 text-green-300")" role="status">
+        @(error ? "✕ " : "✓ ")@text
+    </div>
+}
+
+@code {
+    private string? text;
+    private bool error;
+    private CancellationTokenSource? cts;
+
+    public void Show(string message, bool isError = false)
+    {
+        text = message;
+        error = isError;
+        cts?.Cancel();
+        cts = new CancellationTokenSource();
+        var token = cts.Token;
+        _ = Task.Delay(3500, token).ContinueWith(t =>
+        {
+            if (!t.IsCanceled) InvokeAsync(() => { text = null; StateHasChanged(); });
+        }, TaskScheduler.Default);
+        StateHasChanged();
+    }
+
+    public void Dispose() => cts?.Cancel();
+}

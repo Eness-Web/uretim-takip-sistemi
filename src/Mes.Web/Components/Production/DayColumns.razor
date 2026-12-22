@@ -1,0 +1,41 @@
+@* Günlük üretim sütunları; kesikli çizgi o günün hedefi. Saf CSS, grafik kütüphanesi yok. *@
+@if (Points.Count == 0)
+{
+    <p class="muted">Veri yok.</p>
+}
+else
+{
+    var max = Math.Max(1, Points.Max(p => Math.Max(p.Good, p.Target)));
+    <div class="columns" role="img" aria-label="Günlük üretim ve hedef">
+        @foreach (var p in Points)
+        {
+            <div class="col" title="@p.Date.ToString("d MMM", ProductionLabels.Tr): @ProductionLabels.N(p.Good) / hedef @ProductionLabels.N(p.Target)">
+                <div class="fill" style="height:@Pct(p.Good, max); --bar-color:@Color"></div>
+                @if (p.Target > 0)
+                {
+                    <div class="target" style="bottom:@Pct(p.Target, max)"></div>
+                }
+            </div>
+        }
+    </div>
+    <div class="columns-axis">
+        @for (var i = 0; i < Points.Count; i++)
+        {
+            // Çok gün varsa etiketleri seyrelt.
+            var step = Points.Count > 16 ? 5 : 1;
+            <span>@(i % step == 0 ? Points[i].Date.Day.ToString() : "")</span>
+        }
+    </div>
+    <div class="legend">
+        <span><span class="swatch" style="background:@Color"></span>Sağlam üretim</span>
+        <span><span class="swatch" style="border-top:2px dashed var(--text-muted); height:0"></span>Hedef</span>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<DayPoint> Points { get; set; } = [];
+    [Parameter] public string Color { get; set; } = "var(--accent)";
+
+    private static string Pct(double value, double max) =>
+        (value / max * 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%";
+}

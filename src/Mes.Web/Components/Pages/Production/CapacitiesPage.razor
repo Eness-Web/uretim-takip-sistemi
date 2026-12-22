@@ -1,0 +1,143 @@
+@page "/capacities"
+@attribute [Authorize(Policy = PermissionKeys.ProductionView)]
+@rendermode InteractiveServer
+@inject ICapacityService Capacities
+@inject IAuthorizationService Authz
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Kapasiteler · @Branding.CompanyName</PageTitle>
+
+@if (items is null)
+{
+    <div class="flex items-center justify-center h-64 text-slate-400">Yükleniyor...</div>
+}
+else
+{
+    <div class="-mx-6 -mt-6 border-b border-slate-800 px-6 py-4">
+        <h2 class="text-xl font-black text-white">Makine Kapasiteleri</h2>
+        <p class="text-slate-400 text-sm">Makineye tıklayarak kapasite girin</p>
+    </div>
+
+    <div class="pt-6 space-y-8">
+        @foreach (var line in items.GroupBy(i => new { i.LineId, i.LineName, i.Color }))
+        {
+            var color = line.Key.Color;
+            <div class="bg-[#0f172a] border rounded-2xl p-6" style="border-color:@(color)99">
+                <div class="flex items-center justify-between mb-6">
+                    <h3 class="font-black text-lg" style="color:@color">@line.Key.LineName.ToUpper(ProductionLabels.Tr)</h3>
+                    @if (!canEdit)
+                    {
+                        <span class="text-xs text-slate-600 bg-slate-800 px-3 py-1 rounded-full">Salt Okunur</span>
+                    }
+                </div>
+
+                <div class="space-y-4">
+                    @foreach (var machine in line.GroupBy(i => new { i.MachineId, i.MachineName }))
+                    {
+                        <div>
+                            <p class="text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">@machine.Key.MachineName</p>
+                            <div class="grid grid-cols-3 gap-3">
+                                @foreach (var c in machine)
+                                {
+                                    var hasData = c.CapacityPerShift > 0;
+                                    <button @onclick="() => Edit(c)"
+                                            class="rounded-xl p-4 border text-left transition-all @(hasData ? "hover:opacity-80" : "bg-slate-800/50 border-slate-700 hover:border-slate-500") @(canEdit ? "cursor-pointer" : "cursor-default")"
+                                            style="@(hasData ? $"background-color:{color}1f;border-color:{color}99" : null)">
+                                        <p class="text-xs font-bold mb-2" style="color:@color">@c.ProductName</p>
+                                        @if (hasData)
+                                        {
+                                            <div class="space-y-0.5">
+                                                <p class="text-white font-black text-lg">@Tw.Kg(c.CapacityPerShift)</p>
+                                                <p class="text-slate-400 text-xs">@ProductionLabels.Unit(c.Unit)/vardiya</p>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <p class="text-slate-600 text-xs italic">@(canEdit ? "Verimlilik girmek için tıklayın" : "Girilmemiş")</p>
+                                        }
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@if (editing is not null && editingItem is not null)
+{
+    var unit = ProductionLabels.Unit(editing.Unit);
+    <div class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl p-6 w-full max-w-sm" role="dialog" aria-modal="true">
+            <div class="flex items-center justify-between mb-1">
+                <h3 class="font-black text-lg text-white">@editingItem.MachineName</h3>
+                <button @onclick="() => editing = null" class="w-8 h-8 bg-slate-700 hover:bg-slate-600 rounded-lg flex items-center justify-center" aria-label="Kapat">
+                    <NavIcon Name="close" />
+                </button>
+            </div>
+            <p class="text-sm font-bold mb-6" style="color:@editingItem.Color">@editingItem.ProductName</p>
+
+            <div class="space-y-4">
+                <div>
+                    <label for="cap-value" class="block text-sm font-bold text-slate-300 mb-2">Maksimum Kapasite (@unit/vardiya)</label>
+                    <input id="cap-value" type="number" placeholder="0" @bind="editing.CapacityPerShift" @bind:event="oninput"
+                           class="w-full bg-slate-700 border border-slate-600 rounded-xl p-3 text-2xl font-black text-white focus:border-blue-500 outline-none" />
+                    @if (editing.CapacityPerShift > 0)
+                    {
+                        <p class="text-slate-500 text-xs mt-1">= @((Math.Round(editing.CapacityPerShift / 480.0 * 100) / 100).ToString("0.##", ProductionLabels.Tr)) @unit/dk</p>
+                    }
+                </div>
+
+                <div class="flex gap-3 pt-2">
+                    <button @onclick="SaveAsync" disabled="@saving" class="flex-1 h-12 bg-blue-600 hover:bg-blue-700 text-white font-black rounded-xl transition-all flex items-center justify-center gap-2">
+                        <NavIcon Name="check" /> @(saving ? "Kaydediliyor..." : "Kaydet")
+                    </button>
+                    <button @onclick="() => editing = null" class="px-5 h-12 bg-slate-700 hover:bg-slate-600 text-slate-300 font-bold rounded-xl">İptal</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<Toast @ref="toast" />
+
+@code {
+    private IReadOnlyList<CapacityItem>? items;
+    private CapacityEditModel? editing;
+    private CapacityItem? editingItem;
+    private bool canEdit;
+    private bool saving;
+    private Toast toast = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        canEdit = (await Authz.AuthorizeAsync(user, PermissionKeys.CapacitiesManage)).Succeeded;
+        items = await Capacities.GetAllAsync();
+    }
+
+    private void Edit(CapacityItem c)
+    {
+        if (!canEdit) return;
+        editingItem = c;
+        editing = new CapacityEditModel { Id = c.Id, CapacityPerShift = c.CapacityPerShift, Unit = c.Unit };
+    }
+
+    private async Task SaveAsync()
+    {
+        saving = true;
+        var result = await Capacities.SaveAsync(editing!);
+        saving = false;
+        if (!result.Succeeded)
+        {
+            toast.Show(string.Join(" ", result.Errors), isError: true);
+            return;
+        }
+
+        toast.Show("Kapasite güncellendi!");
+        editing = null;
+        items = await Capacities.GetAllAsync();
+    }
+}

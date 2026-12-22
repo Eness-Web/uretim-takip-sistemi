@@ -1,0 +1,773 @@
+﻿@page "/operator"
+@layout OperatorLayout
+@attribute [Authorize(Policy = PermissionKeys.ProductionRecord)]
+@rendermode InteractiveServer
+@implements IDisposable
+@inject IOperatorService Ops
+@inject NavigationManager Nav
+@inject Mes.Application.Common.IPlantClock Clock
+
+<PageTitle>Operatör · @Branding.CompanyName</PageTitle>
+
+@* Üst başlık *@
+<header class="bg-[#1a237e] text-white px-6 py-3 flex items-center justify-between shadow-lg">
+    <div class="flex items-center gap-3">
+        <CompanyLogo Small="true" />
+        <div>
+            <h1 class="text-xl font-black tracking-tight leading-none">@Branding.CompanyName.ToUpper(ProductionLabels.Tr)</h1>
+            <p class="text-xs text-blue-300">Makine Takip Sistemi</p>
+        </div>
+    </div>
+    <div class="flex items-center gap-3">
+        <div class="text-right">
+            <p class="text-sm font-bold">@userName</p>
+            <p class="text-xs text-blue-300">@(panel?.MachineName ?? userRole)</p>
+        </div>
+        <div class="w-10 h-10 rounded-full bg-blue-400 flex items-center justify-center">
+            <NavIcon Name="user" Class="w-6 h-6 text-white" />
+        </div>
+    </div>
+</header>
+
+@* Menü çubuğu *@
+<nav class="bg-[#283593] px-4 py-2 flex items-center gap-2 flex-wrap shadow-md" aria-label="Operatör menüsü">
+    @if (panel is not null)
+    {
+        @foreach (var item in NavItems)
+        {
+            <a href="@ViewUrl(item.View)" class="flex items-center gap-2 px-4 py-2 rounded font-bold text-sm text-white transition-all @(View == item.View ? "bg-[#1a237e] shadow-inner" : "bg-[#3949ab] hover:bg-[#1a237e]")">
+                <NavIcon Name="@item.Icon" /> @item.Label
+            </a>
+        }
+        @if (MachineCount > 1)
+        {
+            <a href="operator" class="flex items-center gap-2 px-4 py-2 rounded font-bold text-sm text-white bg-[#3949ab] hover:bg-[#1a237e] transition-all">
+                <NavIcon Name="refresh" /> MAKİNE DEĞİŞTİR
+            </a>
+        }
+    }
+    <div class="ml-auto flex items-center gap-2">
+        @if (canSeePanel)
+        {
+            <a href="" class="flex items-center gap-2 px-4 py-2 rounded font-bold text-sm text-white bg-[#3949ab] hover:bg-[#1a237e] transition-all">
+                <NavIcon Name="home" /> YÖNETİM PANELİ
+            </a>
+        }
+        <form action="Account/Logout" method="post">
+            <AntiforgeryToken />
+            <button type="submit" class="flex items-center gap-2 px-4 py-2 rounded font-bold text-sm bg-red-600 hover:bg-red-700 text-white transition-all">
+                <NavIcon Name="logout" /> ÇIKIŞ YAP
+            </button>
+        </form>
+    </div>
+</nav>
+
+<main class="flex-1 p-6">
+    @if (loading)
+    {
+        <p class="text-center text-slate-500 text-xl py-20">Yükleniyor...</p>
+    }
+    else if (panel is null)
+    {
+        @* Makine seçimi *@
+        <div class="space-y-6 max-w-4xl mx-auto">
+            <div>
+                <h2 class="text-3xl font-black text-slate-900">Hoş geldin, @userName!</h2>
+                <p class="text-slate-500 mt-1">@(tree.Count == 0 ? "Size atanmış bir makine yok. Yöneticinizden erişim alanı tanımlamasını isteyin." : "Çalıştığınız makineyi seçin")</p>
+            </div>
+            @foreach (var g in tree)
+            {
+                <div>
+                    <p class="text-sm font-black uppercase tracking-wider mb-3" style="color:@g.Line.Color">@g.Line.Name</p>
+                    <div class="grid grid-cols-3 gap-3">
+                        @foreach (var m in g.Machines)
+                        {
+                            <a href="operator?machine=@m.Id" class="rounded-xl p-5 border-2 text-left transition-all shadow-sm bg-white border-slate-200 hover:border-slate-400 text-slate-800">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-12 h-12 rounded-lg flex items-center justify-center shrink-0 bg-slate-100">
+                                        <NavIcon Name="building" Class="w-6 h-6 text-slate-600" />
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="font-black text-lg truncate">@m.Name</p>
+                                    </div>
+                                </div>
+                            </a>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+        @switch (View)
+        {
+            case "start":
+                @StartView
+                break;
+            case "stop":
+                @StopView
+                break;
+            case "end":
+                @EndView
+                break;
+            case "history":
+                @HistoryView
+                break;
+            default:
+                @HomeView
+                break;
+        }
+    }
+</main>
+
+<Toast @ref="toast" />
+
+@code {
+    private const string Select = "w-full border-2 border-gray-300 rounded-lg p-3 text-lg font-bold outline-none bg-white";
+    private const string Card = "bg-white rounded-lg shadow p-6";
+
+    private sealed record NavItem(string View, string Label, string Icon);
+
+    private static readonly NavItem[] NavItems =
+    [
+        new("home", "Ana Sayfa", "home"),
+        new("start", "MAKİNE START", "play"),
+        new("stop", "DURMA KAYDI", "pause"),
+        new("end", "KAPANIŞ", "flag"),
+        new("history", "GEÇMİŞ KAYITLAR", "history"),
+    ];
+
+    [CascadingParameter] private Task<AuthenticationState> AuthTask { get; set; } = default!;
+    [Inject] private IAuthorizationService AuthService { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "machine")] private int? MachineQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "view")] private string? ViewQuery { get; set; }
+
+    private string View => ViewQuery is "start" or "stop" or "end" or "history" ? ViewQuery : "home";
+
+    private bool loading = true;
+    private string userName = "";
+    private string? userRole;
+    private bool canSeePanel;
+    private IReadOnlyList<LineMachines> tree = [];
+    private OperatorPanel? panel;
+    private IReadOnlyList<HistoryEntry> history = [];
+    private MachineStartModel startModel = new();
+    private DowntimeStartModel downModel = new();
+    private ClosingModel closeModel = new();
+    private DowntimeEndModel endModel = new();
+    private RecordEditModel? editModel;
+    private HistoryEntry? pendingDelete;
+    private bool saving;
+    private string historyTab = "end";
+    private string? filterShift;
+    private DateTime now;
+    private Timer? clock;
+    private Toast toast = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthTask).User;
+        userName = user.FindFirst("full_name")?.Value ?? user.Identity?.Name ?? "";
+        userRole = user.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
+        canSeePanel = (await AuthService.AuthorizeAsync(user, PermissionKeys.ProductionView)).Succeeded;
+        now = Clock.LocalNow;
+        clock = new Timer(_ => InvokeAsync(() => { now = Clock.LocalNow; if (View == "start") StateHasChanged(); }), null, 1000, 1000);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loading = true;
+        tree = await Ops.GetMachinesAsync();
+        // Tek makineye yetkili hesap (ör. makine hesabı) seçim ekranını görmez, doğrudan makinesine gider.
+        if (MachineQuery is null && MachineCount == 1)
+        {
+            Nav.NavigateTo($"operator?machine={tree[0].Machines[0].Id}", replace: true);
+            return;
+        }
+
+        panel = MachineQuery is { } id ? await Ops.GetPanelAsync(id) : null;
+        history = panel is null ? [] : await Ops.GetHistoryAsync(panel.MachineId);
+        endModel = new();
+        editModel = null;
+        pendingDelete = null;
+        loading = false;
+    }
+
+    private int MachineCount => tree.Sum(l => l.Machines.Count);
+
+    private string ViewUrl(string view) => view == "home" ? $"operator?machine={panel!.MachineId}" : $"operator?machine={panel!.MachineId}&view={view}";
+
+    private IEnumerable<HistoryEntry> Today(HistoryKind kind) =>
+        history.Where(h => h.Kind == kind && DateOnly.FromDateTime(h.AtLocal) == Clock.Today);
+
+    private async Task ReloadAsync()
+    {
+        panel = await Ops.GetPanelAsync(panel!.MachineId);
+        history = await Ops.GetHistoryAsync(panel!.MachineId);
+    }
+
+    private async Task RunAsync(Func<Task<Mes.Application.Common.OperationResult>> action, string ok)
+    {
+        saving = true;
+        try
+        {
+            var result = await action();
+            toast.Show(result.Succeeded ? ok : string.Join(" ", result.Errors), !result.Succeeded);
+            if (result.Succeeded) await ReloadAsync();
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private Task StartAsync()
+    {
+        if (startModel.ProductId == 0)
+        {
+            toast.Show("Ürün seçiniz", isError: true);
+            return Task.CompletedTask;
+        }
+
+        startModel.MachineId = panel!.MachineId;
+        return RunAsync(async () =>
+        {
+            var r = await Ops.StartMachineAsync(startModel);
+            if (r.Succeeded) startModel = new();
+            return r;
+        }, "Başlangıç kaydedildi!");
+    }
+
+    private Task StartDowntimeAsync()
+    {
+        if (downModel.ReasonId == 0)
+        {
+            toast.Show("Durma nedeni seçiniz", isError: true);
+            return Task.CompletedTask;
+        }
+
+        downModel.MachineId = panel!.MachineId;
+        return RunAsync(async () =>
+        {
+            var r = await Ops.StartDowntimeAsync(downModel);
+            if (r.Succeeded) downModel = new();
+            return r;
+        }, "Duruş başlangıcı kaydedildi");
+    }
+
+    private Task EndDowntimeAsync(OpenDowntimeItem open)
+    {
+        if (string.IsNullOrWhiteSpace(endModel.Cause) || string.IsNullOrWhiteSpace(endModel.Resolution))
+        {
+            toast.Show("Arıza sebebi ve çözümü yazınız", isError: true);
+            return Task.CompletedTask;
+        }
+
+        endModel.DowntimeId = open.Id;
+        var minutes = Math.Round((Clock.LocalNow - open.StartedAtLocal).TotalMinutes);
+        return RunAsync(async () =>
+        {
+            var r = await Ops.EndDowntimeAsync(endModel);
+            if (r.Succeeded) endModel = new();
+            return r;
+        }, $"Duruş bitti! Süre: {minutes} dakika");
+    }
+
+    private Task CloseAsync()
+    {
+        closeModel.MachineId = panel!.MachineId;
+        return RunAsync(async () =>
+        {
+            var r = await Ops.CloseShiftAsync(closeModel);
+            if (r.Succeeded) closeModel = new();
+            return r;
+        }, "Kapanış kaydedildi!");
+    }
+
+    private async Task OpenEditAsync(HistoryKind kind, long id)
+    {
+        pendingDelete = null;
+        editModel = await Ops.GetEditAsync(kind, id);
+        if (editModel is null) toast.Show("Bu kaydı düzeltme yetkiniz yok.", isError: true);
+    }
+
+    private Task SaveEditAsync() => RunAsync(async () =>
+    {
+        var r = await Ops.EditAsync(editModel!);
+        if (r.Succeeded) editModel = null;
+        return r;
+    }, "Kayıt düzeltildi");
+
+    private Task ConfirmDeleteAsync() => RunAsync(async () =>
+    {
+        var r = await Ops.CancelAsync(pendingDelete!.Kind, pendingDelete.Id);
+        if (r.Succeeded) pendingDelete = null;
+        return r;
+    }, "Kayıt silindi (iptal edildi)");
+
+    private static string KindName(HistoryKind k) => k switch { HistoryKind.Start => "START", HistoryKind.Downtime => "DURUŞ", _ => "KAPANIŞ" };
+
+    private static string KindTitle(HistoryKind k) => k switch { HistoryKind.Start => "Startlar", HistoryKind.Downtime => "Duruşlar", _ => "Kapanışlar" };
+
+    public void Dispose() => clock?.Dispose();
+
+    // ---------------- Görünümler ----------------
+
+    private RenderFragment HomeView => __builder =>
+    {
+        <div class="space-y-6 max-w-4xl mx-auto">
+            <div>
+                <h2 class="text-3xl font-black text-slate-900">Hoş geldin, @userName!</h2>
+                <p class="text-slate-500 mt-1">@panel!.MachineName — Bugünkü durum · <span style="color:@panel.Line.Color" class="font-bold">@panel.Line.Name</span> · @panel.Shift.Name vardiyası (@panel.Shift.Start.ToString("HH:mm")–@panel.Shift.End.ToString("HH:mm"))</p>
+            </div>
+
+            @if (panel.OpenDowntime is { } od)
+            {
+                <div class="bg-red-50 border-2 border-red-500 rounded-2xl p-5">
+                    <p class="font-black text-red-600 text-lg">⚠️ AKTİF DURUŞ VAR!</p>
+                    <p class="text-red-500 font-bold mt-1">@od.ReasonName</p>
+                    <p class="text-red-400 text-sm mt-1">Duruş devam ediyor — lütfen kapatmayı unutmayın!</p>
+                </div>
+            }
+
+            <div class="grid grid-cols-3 gap-4">
+                <div class="bg-white rounded-2xl shadow p-5 border-l-8 border-l-green-500">
+                    <p class="text-sm font-semibold text-slate-500 uppercase">Start</p>
+                    <p class="text-4xl font-black mt-1 text-green-600">@panel.TodayStarts</p>
+                </div>
+                <div class="bg-white rounded-2xl shadow p-5 border-l-8 border-l-red-500">
+                    <p class="text-sm font-semibold text-slate-500 uppercase">Duruş</p>
+                    <p class="text-4xl font-black mt-1 text-red-600">@panel.TodayStops</p>
+                </div>
+                <div class="bg-white rounded-2xl shadow p-5 border-l-8 border-l-blue-500">
+                    <p class="text-sm font-semibold text-slate-500 uppercase">Kapanış</p>
+                    <p class="text-4xl font-black mt-1 text-blue-600">@panel.TodayClosings</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4">
+                <a href="@ViewUrl("start")" class="bg-gradient-to-br from-green-500 to-green-700 text-white rounded-2xl p-6 shadow-lg hover:shadow-xl hover:scale-[1.02] transition-all">
+                    <NavIcon Name="play" Class="w-10 h-10 mb-3" />
+                    <h3 class="text-xl font-black">MAKİNE START</h3>
+                    <p class="text-white/80 text-sm mt-1">Makineyi başlat, saati kaydet</p>
+                </a>
+                <a href="@ViewUrl("stop")" class="bg-gradient-to-br from-red-500 to-red-700 text-white rounded-2xl p-6 shadow-lg hover:shadow-xl hover:scale-[1.02] transition-all">
+                    <NavIcon Name="pause" Class="w-10 h-10 mb-3" />
+                    <h3 class="text-xl font-black">DURMA KAYDI</h3>
+                    <p class="text-white/80 text-sm mt-1">Arıza/duruş nedenini kaydet</p>
+                </a>
+                <a href="@ViewUrl("end")" class="bg-gradient-to-br from-blue-500 to-blue-700 text-white rounded-2xl p-6 shadow-lg hover:shadow-xl hover:scale-[1.02] transition-all">
+                    <NavIcon Name="flag" Class="w-10 h-10 mb-3" />
+                    <h3 class="text-xl font-black">KAPANIŞ</h3>
+                    <p class="text-white/80 text-sm mt-1">Günlük üretim sayısını gir</p>
+                </a>
+                <a href="@ViewUrl("history")" class="bg-gradient-to-br from-purple-500 to-purple-700 text-white rounded-2xl p-6 shadow-lg hover:shadow-xl hover:scale-[1.02] transition-all">
+                    <NavIcon Name="history" Class="w-10 h-10 mb-3" />
+                    <h3 class="text-xl font-black">GEÇMİŞ</h3>
+                    <p class="text-white/80 text-sm mt-1">Tüm kayıtları görüntüle</p>
+                </a>
+            </div>
+        </div>
+    };
+
+    private RenderFragment StartView => __builder =>
+    {
+        <div class="max-w-2xl mx-auto space-y-4">
+            <div class="@Card border-l-4 border-green-600">
+                <h2 class="text-2xl font-black text-gray-800">MAKİNE BAŞLANGICI</h2>
+                <p class="text-gray-500 mt-1">@panel!.MachineName — Makineyi başlatın ve saati kaydedin</p>
+            </div>
+
+            <div class="bg-gray-900 text-white rounded-lg shadow p-6 flex items-center justify-between">
+                <div>
+                    <p class="text-sm text-gray-400 uppercase">Şu anki saat</p>
+                    <p class="text-5xl font-black font-mono">@now.ToString("HH:mm:ss")</p>
+                </div>
+                <div class="text-right">
+                    <p class="text-sm text-gray-400">Giriş Yapan</p>
+                    <p class="text-xl font-bold">@userName</p>
+                    <p class="text-sm text-gray-400 mt-1">@panel.MachineName · @panel.Shift.Name vardiyası</p>
+                </div>
+            </div>
+
+            @if (panel.Start is { } s)
+            {
+                <div class="bg-green-50 border-2 border-green-500 rounded-lg p-5">
+                    <p class="font-black text-green-700">✓ Bu vardiya için makine başlatıldı</p>
+                    <p class="text-green-600 text-sm mt-1">@s.StartedAtLocal.ToString("HH:mm:ss") · @s.ProductName · @s.OperatorName</p>
+                </div>
+            }
+            else
+            {
+                <div class="@Card space-y-4">
+                    <div>
+                        <p class="block text-sm font-bold text-gray-700 mb-2">Ürün <span class="text-red-500">*</span></p>
+                        <div class="grid grid-cols-3 gap-3">
+                            @foreach (var p in panel.Products)
+                            {
+                                <button type="button" @onclick="() => startModel.ProductId = p.Id"
+                                        class="py-4 rounded-xl font-black text-lg border-2 transition-all @(startModel.ProductId == p.Id ? "bg-green-600 border-green-600 text-white shadow-lg scale-105" : "bg-white border-gray-300 text-gray-700 hover:border-green-400")">
+                                    @p.Name
+                                </button>
+                            }
+                        </div>
+                    </div>
+                    <div>
+                        <label for="start-note" class="block text-sm font-bold text-gray-700 mb-2">Not (Opsiyonel)</label>
+                        <textarea id="start-note" @bind="startModel.Note" maxlength="500" placeholder="Varsa not ekleyiniz"
+                                  class="w-full border-2 border-gray-300 rounded-lg p-3 text-base focus:border-green-500 outline-none min-h-[80px]"></textarea>
+                    </div>
+                </div>
+
+                <button @onclick="StartAsync" disabled="@saving" class="w-full h-16 bg-green-600 hover:bg-green-700 text-white font-black text-xl rounded-lg transition-all shadow-lg disabled:opacity-60">
+                    @(saving ? "Kaydediliyor..." : "BAŞLAT")
+                </button>
+            }
+
+            @{ var starts = Today(HistoryKind.Start).ToList(); }
+            @if (starts.Count > 0)
+            {
+                <div class="@Card">
+                    <h3 class="font-bold text-gray-700 mb-3">Bugünkü Başlangıçlar</h3>
+                    <div class="space-y-2">
+                        @foreach (var log in starts)
+                        {
+                            <div class="border rounded-lg p-3 @(log.IsCancelled ? "opacity-50" : null)">
+                                <p class="font-black text-green-600 text-lg">@log.AtLocal.ToString("HH:mm:ss")</p>
+                                <div class="flex items-center gap-2 mt-0.5">
+                                    <p class="text-sm font-semibold text-gray-700">@log.OperatorName — @panel.MachineName</p>
+                                    <span class="text-xs bg-green-100 text-green-700 font-black px-2 py-0.5 rounded-full">@log.Title</span>
+                                </div>
+                                <p class="text-xs text-gray-500">@log.ShiftName</p>
+                                @if (log.Detail is not null) { <p class="text-xs text-gray-400">@log.Detail</p> }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    };
+
+    private RenderFragment StopView => __builder =>
+    {
+        <div class="max-w-2xl mx-auto space-y-4">
+            <div class="@Card border-l-4 border-red-600">
+                <h2 class="text-2xl font-black text-gray-800">DURMA KAYDI</h2>
+                <p class="text-gray-500 mt-1">@panel!.MachineName — Duruş nedenini seç ve saatleri kaydet</p>
+            </div>
+
+            @if (panel.OpenDowntime is { } active)
+            {
+                <div class="bg-red-50 border-2 border-red-500 rounded-lg p-6 space-y-4">
+                    <div class="flex items-center gap-2">
+                        <span class="w-3 h-3 bg-red-500 rounded-full animate-pulse"></span>
+                        <p class="font-bold text-red-700">AKTİF DURUŞ</p>
+                    </div>
+                    <div class="bg-white rounded p-4 space-y-2">
+                        <div class="grid grid-cols-2 gap-4">
+                            <div><p class="text-xs text-gray-500">Personel</p><p class="font-black">@active.OperatorName</p></div>
+                            <div><p class="text-xs text-gray-500">Makine</p><p class="font-black">@active.MachineName</p></div>
+                            <div><p class="text-xs text-gray-500">Vardiya</p><p class="font-bold text-sm">@panel.Shift.Name</p></div>
+                            <div><p class="text-xs text-gray-500">Duruş Nedeni</p><p class="font-black">@active.ReasonName</p></div>
+                        </div>
+                        <div>
+                            <p class="text-xs text-gray-500">Başlangıç Saati</p>
+                            <p class="font-bold text-red-600 text-2xl">@active.StartedAtLocal.ToString("HH:mm:ss")</p>
+                        </div>
+                    </div>
+                    <div>
+                        <label for="cause" class="block text-sm font-bold text-gray-700 mb-2">Arıza Sebebi <span class="text-red-500">*</span></label>
+                        <textarea id="cause" @bind="endModel.Cause" maxlength="500" placeholder="Arızaya ne sebep oldu?"
+                                  class="w-full border-2 border-gray-300 rounded-lg p-3 text-base focus:border-red-500 outline-none min-h-[80px]"></textarea>
+                    </div>
+                    <div>
+                        <label for="solution" class="block text-sm font-bold text-gray-700 mb-2">Çözüm Açıklaması <span class="text-red-500">*</span></label>
+                        <textarea id="solution" @bind="endModel.Resolution" maxlength="500" placeholder="Sorunu nasıl çözdünüz?"
+                                  class="w-full border-2 border-gray-300 rounded-lg p-3 text-base focus:border-red-500 outline-none min-h-[100px]"></textarea>
+                    </div>
+                    <button @onclick="() => EndDowntimeAsync(active)" disabled="@saving" class="w-full h-14 bg-red-600 hover:bg-red-700 text-white font-black text-lg rounded-lg transition-all disabled:opacity-60">
+                        @(saving ? "Kaydediliyor..." : "BİTİŞ SAATİNİ KAYDET")
+                    </button>
+                </div>
+            }
+            else if (panel.State == MachineState.Closed)
+            {
+                <div class="@Card text-gray-500">Bu vardiya kapatıldı; yeni duruş kaydı açılamaz.</div>
+            }
+            else
+            {
+                <div class="@Card space-y-4">
+                    <div>
+                        <label for="reason" class="block text-sm font-bold text-gray-700 mb-2">Durma Nedeni <span class="text-red-500">*</span></label>
+                        <select id="reason" @bind="downModel.ReasonId" class="@Select focus:border-red-500">
+                            <option value="0">— Neden seçiniz —</option>
+                            @foreach (var r in panel.Reasons)
+                            {
+                                <option value="@r.Id">@r.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label for="down-note" class="block text-sm font-bold text-gray-700 mb-2">Not (Opsiyonel)</label>
+                        <textarea id="down-note" @bind="downModel.Note" maxlength="500" placeholder="Varsa not ekleyiniz"
+                                  class="w-full border-2 border-gray-300 rounded-lg p-3 text-base focus:border-red-500 outline-none min-h-[80px]"></textarea>
+                    </div>
+                    <button @onclick="StartDowntimeAsync" disabled="@saving" class="w-full h-14 bg-red-600 hover:bg-red-700 text-white font-black text-lg rounded-lg transition-all disabled:opacity-60">
+                        @(saving ? "Kaydediliyor..." : "BAŞLANGIÇ SAATİNİ KAYDET")
+                    </button>
+                </div>
+            }
+
+            @{ var stops = Today(HistoryKind.Downtime).ToList(); }
+            @if (stops.Count > 0)
+            {
+                <div class="@Card">
+                    <h3 class="font-bold text-gray-700 mb-3">Bugünkü Duruşlar</h3>
+                    <div class="space-y-2">
+                        @foreach (var log in stops)
+                        {
+                            var open = log.Detail?.StartsWith("Devam", StringComparison.Ordinal) == true;
+                            <div class="border rounded-lg p-3 flex justify-between items-center @(log.IsCancelled ? "opacity-50" : null)">
+                                <div>
+                                    <p class="font-bold text-sm">@log.Title — @panel.MachineName</p>
+                                    <p class="text-sm text-gray-600">@log.OperatorName | @log.ShiftName</p>
+                                    <p class="text-xs text-gray-500">@log.AtLocal.ToString("HH:mm:ss") · <span class="font-bold text-red-600">@log.Detail</span></p>
+                                </div>
+                                <span class="text-xs font-bold px-2 py-1 rounded @(open ? "bg-red-100 text-red-700" : "bg-green-100 text-green-700")">
+                                    @(open ? "Açık" : "Tamamlandı")
+                                </span>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    };
+
+    private RenderFragment EndView => __builder =>
+    {
+        var unit = ProductionLabels.Unit(panel!.Unit);
+        <div class="max-w-2xl mx-auto space-y-4">
+            <div class="@Card border-l-4 border-orange-500">
+                <h2 class="text-2xl font-black text-gray-800">KAPANIŞ</h2>
+                <p class="text-gray-500 mt-1">@panel.MachineName — Net üretim ve fire giriniz</p>
+            </div>
+
+            @if (panel.Closing is { } closing)
+            {
+                <div class="bg-orange-50 border-2 border-orange-400 rounded-lg p-5 flex items-center justify-between">
+                    <div>
+                        <p class="font-black text-orange-700">✓ Bu vardiya kapatıldı</p>
+                        <p class="text-orange-600 text-sm mt-1">@closing.CreatedAtLocal.ToString("HH:mm") · @closing.OperatorName · Net @Tw.Kg(closing.Good) · Fire @Tw.Kg(closing.Scrap) @unit</p>
+                    </div>
+                    @if (closing.CanEdit)
+                    {
+                        <button @onclick="() => OpenEditAsync(HistoryKind.Closing, closing.Id)" disabled="@saving" class="bg-blue-100 hover:bg-blue-200 text-blue-600 font-bold text-xs px-3 py-1.5 rounded-lg">
+                            Düzelt
+                        </button>
+                    }
+                </div>
+            }
+            else if (panel.Start is null)
+            {
+                <div class="@Card text-gray-500">Kapanış için önce bu vardiyada makine start kaydı olmalı.</div>
+            }
+            else
+            {
+                <div class="@Card space-y-4">
+                    <div>
+                        <label for="good" class="block text-sm font-bold text-gray-700 mb-2">Net Üretim <span class="text-gray-400 font-normal">(@unit)</span></label>
+                        <input id="good" type="number" min="0" @bind="closeModel.GoodQuantity" placeholder="0"
+                               class="w-full border-2 border-gray-300 rounded-lg p-3 text-2xl font-bold focus:border-orange-500 outline-none" />
+                    </div>
+                    <div>
+                        <label for="scrap" class="block text-sm font-bold text-gray-700 mb-2">Fire <span class="text-gray-400 font-normal">(@unit)</span></label>
+                        <input id="scrap" type="number" min="0" @bind="closeModel.ScrapQuantity" placeholder="0"
+                               class="w-full border-2 border-gray-300 rounded-lg p-3 text-2xl font-bold focus:border-red-500 outline-none" />
+                    </div>
+                    <button @onclick="CloseAsync" disabled="@saving" class="w-full h-14 bg-orange-500 hover:bg-orange-600 text-white font-black text-lg rounded-lg transition-all disabled:opacity-60">
+                        @(saving ? "Kaydediliyor..." : "✓ KAPANIŞI KAYDET")
+                    </button>
+                </div>
+            }
+
+            @EditPanel
+
+            @{ var ends = Today(HistoryKind.Closing).ToList(); }
+            @if (ends.Count > 0)
+            {
+                <div class="@Card">
+                    <h3 class="font-bold text-gray-700 mb-3">Bugünkü Kapanışlar</h3>
+                    <div class="space-y-2">
+                        @foreach (var log in ends)
+                        {
+                            <div class="border rounded-lg p-3 @(log.IsCancelled ? "opacity-50" : null)">
+                                <div class="flex items-center gap-2">
+                                    <p class="font-bold text-sm">@log.OperatorName | @log.ShiftName</p>
+                                    <span class="text-xs bg-orange-100 text-orange-700 font-black px-2 py-0.5 rounded-full">@log.Title</span>
+                                    @if (log.IsCancelled) { <span class="text-xs font-bold text-gray-500">İPTAL</span> }
+                                </div>
+                                <p class="text-xs text-gray-500 mt-1">@log.Detail</p>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    };
+
+    private RenderFragment EditPanel => __builder =>
+    {
+        if (editModel is { } e)
+        {
+            <div class="@Card border-2 border-blue-400 space-y-4">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-lg font-black text-gray-800">KAYDI DÜZELT · @KindName(e.Kind)</h3>
+                    <button @onclick="() => editModel = null" class="text-sm font-bold text-gray-500 hover:text-gray-800">Kapat</button>
+                </div>
+                @if (e.Kind == HistoryKind.Start)
+                {
+                    <div>
+                        <label for="edit-product" class="block text-sm font-bold text-gray-700 mb-2">Ürün</label>
+                        <select id="edit-product" @bind="e.ProductId" class="@Select">
+                            @foreach (var p in panel!.Products) { <option value="@p.Id">@p.Name</option> }
+                        </select>
+                    </div>
+                }
+                @if (e.Kind == HistoryKind.Downtime)
+                {
+                    <div>
+                        <label for="edit-reason" class="block text-sm font-bold text-gray-700 mb-2">Durma Nedeni</label>
+                        <select id="edit-reason" @bind="e.ReasonId" class="@Select">
+                            @foreach (var r in panel!.Reasons) { <option value="@r.Id">@r.Name</option> }
+                        </select>
+                    </div>
+                }
+                @if (e.Kind != HistoryKind.Closing)
+                {
+                    <div>
+                        <label for="edit-note" class="block text-sm font-bold text-gray-700 mb-2">Not</label>
+                        <textarea id="edit-note" @bind="e.Note" maxlength="500" class="w-full border-2 border-gray-300 rounded-lg p-3 text-base outline-none min-h-[60px]"></textarea>
+                    </div>
+                }
+                @if (e.Kind == HistoryKind.Downtime && e.DowntimeEnded)
+                {
+                    <div>
+                        <label for="edit-cause" class="block text-sm font-bold text-gray-700 mb-2">Arıza Sebebi <span class="text-red-500">*</span></label>
+                        <textarea id="edit-cause" @bind="e.Cause" maxlength="500" class="w-full border-2 border-gray-300 rounded-lg p-3 text-base outline-none min-h-[60px]"></textarea>
+                    </div>
+                    <div>
+                        <label for="edit-resolution" class="block text-sm font-bold text-gray-700 mb-2">Çözüm <span class="text-red-500">*</span></label>
+                        <textarea id="edit-resolution" @bind="e.Resolution" maxlength="500" class="w-full border-2 border-gray-300 rounded-lg p-3 text-base outline-none min-h-[60px]"></textarea>
+                    </div>
+                }
+                @if (e.Kind == HistoryKind.Closing)
+                {
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label for="edit-good" class="block text-sm font-bold text-gray-700 mb-2">Net Üretim</label>
+                            <input id="edit-good" type="number" min="0" @bind="e.GoodQuantity" class="w-full border-2 border-gray-300 rounded-lg p-3 text-xl font-bold outline-none" />
+                        </div>
+                        <div>
+                            <label for="edit-scrap" class="block text-sm font-bold text-gray-700 mb-2">Fire</label>
+                            <input id="edit-scrap" type="number" min="0" @bind="e.ScrapQuantity" class="w-full border-2 border-gray-300 rounded-lg p-3 text-xl font-bold outline-none" />
+                        </div>
+                    </div>
+                }
+                <button @onclick="SaveEditAsync" disabled="@saving" class="w-full h-12 bg-blue-600 hover:bg-blue-700 text-white font-black rounded-lg disabled:opacity-60">
+                    @(saving ? "Kaydediliyor..." : "DÜZELTMEYİ KAYDET")
+                </button>
+            </div>
+        }
+    };
+
+    private RenderFragment HistoryView => __builder =>
+    {
+        var shifts = history.Select(h => h.ShiftName).Distinct().OrderBy(s => s).ToList();
+        var kind = historyTab switch { "stop" => HistoryKind.Downtime, "start" => HistoryKind.Start, _ => HistoryKind.Closing };
+        var rows = history.Where(h => h.Kind == kind && (filterShift is null or "" || h.ShiftName == filterShift)).ToList();
+        <div class="max-w-5xl mx-auto space-y-4">
+            <div class="@Card border-l-4 border-purple-600">
+                <h2 class="text-2xl font-black text-gray-800">GEÇMİŞ KAYITLAR</h2>
+                <p class="text-gray-500 mt-1">@panel!.MachineName — Son 7 gün</p>
+            </div>
+
+            <div class="bg-white rounded-lg shadow p-4">
+                <select @bind="filterShift" aria-label="Vardiya filtresi" class="border-2 border-gray-300 rounded-lg p-2 font-bold text-sm focus:border-purple-500 outline-none bg-white w-full">
+                    <option value="">Tüm Vardiyalar</option>
+                    @foreach (var s in shifts)
+                    {
+                        <option value="@s">@s</option>
+                    }
+                </select>
+            </div>
+
+            <div class="flex gap-2">
+                @foreach (var (key, k) in new[] { ("end", HistoryKind.Closing), ("stop", HistoryKind.Downtime), ("start", HistoryKind.Start) })
+                {
+                    <button @onclick="() => historyTab = key" class="px-5 py-2 rounded-lg font-bold text-sm transition-all @(historyTab == key ? "bg-purple-600 text-white shadow" : "bg-white text-gray-600 hover:bg-gray-100")">
+                        @KindTitle(k) (@history.Count(h => h.Kind == k))
+                    </button>
+                }
+            </div>
+
+            @EditPanel
+
+            @if (pendingDelete is { } del)
+            {
+                <div class="bg-red-50 border-2 border-red-500 rounded-lg p-4 flex items-center justify-between gap-4">
+                    <p class="font-bold text-red-700">@del.AtLocal.ToString("dd.MM.yyyy HH:mm") · @del.Title kaydı silinsin mi? <span class="font-normal text-red-500 text-sm">(İptal edildi olarak işaretlenir, iz kalır.)</span></p>
+                    <div class="flex gap-2 shrink-0">
+                        <button @onclick="ConfirmDeleteAsync" disabled="@saving" class="bg-red-600 hover:bg-red-700 text-white font-bold text-sm px-4 py-2 rounded-lg disabled:opacity-60">Evet, sil</button>
+                        <button @onclick="() => pendingDelete = null" class="bg-white border border-gray-300 font-bold text-sm px-4 py-2 rounded-lg">Vazgeç</button>
+                    </div>
+                </div>
+            }
+
+            <div class="bg-white rounded-lg shadow overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead class="bg-gray-50 border-b">
+                        <tr>
+                            <th class="text-left p-3 font-bold">Tarih</th>
+                            <th class="text-left p-3 font-bold">Personel</th>
+                            <th class="text-left p-3 font-bold">Vardiya</th>
+                            <th class="text-center p-3 font-bold">Saat</th>
+                            <th class="text-left p-3 font-bold">@(kind == HistoryKind.Downtime ? "Neden" : "Ürün")</th>
+                            <th class="text-left p-3 font-bold">@(kind == HistoryKind.Start ? "Not" : "Detay")</th>
+                            <th class="p-3"><span class="sr-only">İşlemler</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var log in rows)
+                        {
+                            <tr class="border-b hover:bg-gray-50 @(log.IsCancelled ? "opacity-50 line-through" : null)">
+                                <td class="p-3">@log.AtLocal.ToString("dd.MM.yyyy")</td>
+                                <td class="p-3 font-semibold">@log.OperatorName</td>
+                                <td class="p-3 text-xs">@log.ShiftName</td>
+                                <td class="p-3 text-center font-bold @(kind == HistoryKind.Start ? "text-green-600" : null)">@log.AtLocal.ToString("HH:mm:ss")</td>
+                                <td class="p-3 font-bold">@log.Title</td>
+                                <td class="p-3 text-xs @(kind == HistoryKind.Downtime ? "text-red-600 font-bold" : "text-gray-500")">@(log.Detail ?? "-")</td>
+                                <td class="p-3 text-right whitespace-nowrap">
+                                    @if (log.CanEdit)
+                                    {
+                                        <button @onclick="() => OpenEditAsync(log.Kind, log.Id)" class="bg-blue-100 hover:bg-blue-200 text-blue-600 font-bold text-xs px-3 py-1.5 rounded-lg">Düzelt</button>
+                                    }
+                                    @if (log.CanDelete)
+                                    {
+                                        <button @onclick="() => { editModel = null; pendingDelete = log; }" class="bg-red-100 hover:bg-red-200 text-red-600 font-bold text-xs px-3 py-1.5 rounded-lg ml-1">Sil</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                        @if (rows.Count == 0)
+                        {
+                            <tr><td colspan="7" class="p-6 text-center text-gray-400">Kayıt yok</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    };
+}

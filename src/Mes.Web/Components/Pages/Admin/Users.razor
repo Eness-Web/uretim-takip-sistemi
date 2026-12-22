@@ -1,0 +1,192 @@
+@page "/admin/users"
+@attribute [Authorize(Policy = PermissionKeys.UsersView)]
+@rendermode InteractiveServer
+@using Mes.Application.Users
+@inject IUserService UserService
+@inject IPasswordGenerator Passwords
+
+<PageTitle>Kullanıcılar · @Branding.CompanyName</PageTitle>
+
+<div class="page-header">
+    <h1>Kullanıcılar</h1>
+    <AuthorizeView Policy="@PermissionKeys.UsersManage">
+        <a class="btn btn-primary btn-inline" href="admin/users/new">+ Yeni kullanıcı</a>
+    </AuthorizeView>
+</div>
+
+@if (message is not null)
+{
+    <div class="alert @(isError ? null : "alert-success")" role="status">@message</div>
+}
+
+@if (resetTarget is not null)
+{
+    <section class="card reset-panel">
+        <h2>Şifre değiştir: @resetTarget.FullName <span class="muted small">(@resetTarget.Email)</span></h2>
+        <p class="muted">En az 10 karakter; büyük harf, küçük harf ve rakam içermeli. "Güçlü şifre öner" kurallara uyan rastgele bir şifre yazar.</p>
+        <div class="inline-form">
+            <input type="@(showPassword ? "text" : "password")" @bind="newPassword" @bind:event="oninput" placeholder="Yeni şifre" autocomplete="new-password" aria-label="Yeni şifre" />
+            <button class="btn btn-ghost" @onclick="Suggest">Güçlü şifre öner</button>
+            <button class="btn btn-ghost" @onclick="() => showPassword = !showPassword">@(showPassword ? "Gizle" : "Göster")</button>
+            <button class="btn btn-primary btn-inline" @onclick="ResetPasswordAsync">Kaydet</button>
+            <button class="btn btn-ghost" @onclick="CloseReset">Vazgeç</button>
+        </div>
+        @if (showPassword && !string.IsNullOrEmpty(newPassword))
+        {
+            <p class="muted small">Kaydetmeden önce şifreyi not alın; kaydedildikten sonra bir daha gösterilmez (sadece hash'i saklanır). Kullanıcının açık oturumları kapatılır.</p>
+        }
+    </section>
+}
+
+<input class="search" placeholder="İsim veya e-posta ara…" @bind="search" @bind:event="oninput" />
+
+@if (users is null)
+{
+    <p class="muted">Yükleniyor…</p>
+}
+else
+{
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Ad Soyad</th>
+                    <th>E-posta</th>
+                    <th>Roller</th>
+                    <th>Durum</th>
+                    <th class="col-actions">İşlemler</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var user in Filtered)
+                {
+                    <tr class="@(user.IsActive ? null : "row-inactive")">
+                        <td>@user.FullName</td>
+                        <td>@user.Email</td>
+                        <td>
+                            @foreach (var role in user.Roles)
+                            {
+                                <span class="chip">@role</span>
+                            }
+                        </td>
+                        <td>
+                            @if (!user.IsActive)
+                            {
+                                <span class="badge badge-muted">Pasif</span>
+                            }
+                            else if (user.IsLockedOut)
+                            {
+                                <span class="badge badge-warn">Kilitli</span>
+                            }
+                            else
+                            {
+                                <span class="badge badge-ok">Aktif</span>
+                            }
+                        </td>
+                        <td class="col-actions">
+                            @if (confirmId == user.Id)
+                            {
+                                <span class="muted">Emin misin?</span>
+                                <button class="btn btn-ghost" @onclick="() => SetActiveAsync(user, !user.IsActive)">Evet</button>
+                                <button class="btn btn-ghost" @onclick="() => confirmId = null">Hayır</button>
+                            }
+                            else
+                            {
+                                <AuthorizeView Policy="@PermissionKeys.UsersManage" Context="auth">
+                                    <a class="btn btn-ghost" href="admin/users/@user.Id/edit">Düzenle</a>
+                                    <button class="btn btn-ghost" @onclick="() => confirmId = user.Id">
+                                        @(user.IsActive ? "Pasife al" : "Aktif et")
+                                    </button>
+                                </AuthorizeView>
+                                <AuthorizeView Policy="@PermissionKeys.UsersResetPassword" Context="auth">
+                                    <button class="btn btn-ghost" @onclick="() => OpenReset(user)">Şifre değiştir</button>
+                                </AuthorizeView>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "saved")]
+    private bool Saved { get; set; }
+
+    private IReadOnlyList<UserListItem>? users;
+    private string search = string.Empty;
+    private string? message;
+    private bool isError;
+    private Guid? confirmId;
+    private UserListItem? resetTarget;
+    private string newPassword = string.Empty;
+    private bool showPassword;
+
+    private void Suggest()
+    {
+        newPassword = Passwords.Generate();
+        showPassword = true; // önerilen şifre okunabilsin
+    }
+
+    // Arama kutusu: liste zaten bellekte, her tuşta veritabanına gitmeye gerek yok.
+    private IEnumerable<UserListItem> Filtered => string.IsNullOrWhiteSpace(search)
+        ? users!
+        : users!.Where(u => u.FullName.Contains(search, StringComparison.CurrentCultureIgnoreCase)
+                         || u.Email.Contains(search, StringComparison.CurrentCultureIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Saved)
+        {
+            ShowMessage("Kullanıcı kaydedildi.", error: false);
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => users = await UserService.GetUsersAsync();
+
+    private async Task SetActiveAsync(UserListItem user, bool isActive)
+    {
+        confirmId = null;
+        var result = await UserService.SetActiveAsync(user.Id, isActive);
+        ShowResult(result, isActive ? $"{user.FullName} aktif edildi." : $"{user.FullName} pasife alındı.");
+        await LoadAsync();
+    }
+
+    private void OpenReset(UserListItem user)
+    {
+        resetTarget = user;
+        newPassword = string.Empty;
+        message = null;
+    }
+
+    private void CloseReset()
+    {
+        resetTarget = null;
+        newPassword = string.Empty;
+        showPassword = false;
+    }
+
+    private async Task ResetPasswordAsync()
+    {
+        var target = resetTarget!;
+        var result = await UserService.ResetPasswordAsync(target.Id, newPassword);
+        ShowResult(result, $"{target.FullName} için şifre sıfırlandı.");
+        if (result.Succeeded)
+        {
+            CloseReset();
+            await LoadAsync();
+        }
+    }
+
+    private void ShowResult(Mes.Application.Common.OperationResult result, string successText) =>
+        ShowMessage(result.Succeeded ? successText : string.Join(" ", result.Errors), error: !result.Succeeded);
+
+    private void ShowMessage(string text, bool error)
+    {
+        message = text;
+        isError = error;
+    }
+}

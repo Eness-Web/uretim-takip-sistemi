@@ -1,0 +1,122 @@
+@* Hat detay penceresi (eski uygulamadaki DetailModal): seçili gün ve önceki 6 gün, her gün makine kartları. *@
+@inject IProductionDashboardService Dashboard
+@inject Mes.Application.Common.IPlantClock Clock
+
+<div class="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4" @onclick="Close">
+    <div class="bg-[#0f172a] border border-slate-700 rounded-2xl w-full max-w-5xl max-h-[90vh] overflow-y-auto" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+        <div class="flex items-center justify-between p-5 border-b border-slate-700 sticky top-0 bg-[#0f172a] z-10">
+            <h3 class="font-black text-lg" style="color:@Color">@Name.ToUpper(ProductionLabels.Tr) — Detaylı Verimlilik</h3>
+            <div class="flex items-center gap-2">
+                <button @onclick="() => MoveAsync(-1)" class="w-8 h-8 bg-slate-800 hover:bg-slate-700 rounded-lg flex items-center justify-center" aria-label="Önceki gün">
+                    <NavIcon Name="left" />
+                </button>
+                <label class="relative bg-slate-800 border border-slate-600 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 cursor-pointer">
+                    @Tw.Day(current)
+                    <input type="date" value="@current.ToString("yyyy-MM-dd")" max="@Clock.Today.ToString("yyyy-MM-dd")" @onchange="OnDatePicked"
+                           onclick="try{this.showPicker()}catch(e){}" class="absolute inset-0 opacity-0 cursor-pointer w-full" aria-label="Tarih seç" />
+                </label>
+                <button @onclick="() => MoveAsync(1)" disabled="@(current >= Clock.Today)" class="w-8 h-8 bg-slate-800 hover:bg-slate-700 rounded-lg flex items-center justify-center disabled:opacity-30" aria-label="Sonraki gün">
+                    <NavIcon Name="right" />
+                </button>
+                <button @onclick="Close" class="w-8 h-8 bg-red-900/50 hover:bg-red-800 rounded-lg flex items-center justify-center ml-2" aria-label="Kapat">
+                    <NavIcon Name="close" Class="w-4 h-4 text-red-400" />
+                </button>
+            </div>
+        </div>
+        <div class="p-5">
+            @if (loading)
+            {
+                <div class="text-center py-12 text-slate-400">Yükleniyor...</div>
+            }
+            else if (week is null || week.Days.Count == 0)
+            {
+                <div class="text-center py-16">
+                    <p class="text-slate-400 font-bold text-lg">Bu dönemde veri bulunamadı</p>
+                </div>
+            }
+            else
+            {
+                var cols = Math.Min(4, Math.Max(1, week.Days[0].Machines.Count));
+                <div class="space-y-3">
+                    @foreach (var row in week.Days)
+                    {
+                        <div class="bg-slate-800/50 rounded-xl p-4 border @(row.Date == current ? "border-lime-700" : "border-slate-700")">
+                            <div class="flex items-center justify-between mb-3">
+                                <p class="font-bold text-slate-200">@Tw.Day(row.Date)</p>
+                                @if (row.Date == current)
+                                {
+                                    <span class="text-xs font-bold" style="color:@Color">Seçili Gün</span>
+                                }
+                            </div>
+                            <div class="grid gap-3" style="grid-template-columns:repeat(@cols,minmax(0,1fr))">
+                                @foreach (var m in row.Machines)
+                                {
+                                    var eff = m.Efficiency ?? 0;
+                                    <div class="bg-slate-800 rounded-xl p-3">
+                                        <div class="flex items-center justify-between mb-2">
+                                            <p class="text-xs font-bold text-slate-300">@m.Name</p>
+                                            <span class="px-2 py-0.5 rounded-full text-xs @Tw.BadgeClass(m.State)">@Tw.BadgeText(m.State)</span>
+                                        </div>
+                                        <p class="text-2xl font-black @Tw.EffText(eff)">@Tw.Pct(eff)</p>
+                                        <div class="w-full bg-slate-700 rounded-full h-1.5 mt-2">
+                                            <div class="h-1.5 rounded-full @Tw.EffBg(eff)" style="@Tw.Width(eff)"></div>
+                                        </div>
+                                        <div class="mt-2 text-xs text-slate-500">
+                                            <span class="text-red-400">@(m.DowntimeMinutes > 0 ? $"{Math.Round(m.DowntimeMinutes)}dk duruş" : "Duruş yok")</span>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int LineId { get; set; }
+    [Parameter, EditorRequired] public string Name { get; set; } = string.Empty;
+    [Parameter] public string Color { get; set; } = "#3b82f6";
+    [Parameter] public DateOnly Date { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private DateOnly current;
+    private LineWeekDetail? week;
+    private bool loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        current = Date;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        week = await Dashboard.GetLineWeekAsync(LineId, current);
+        loading = false;
+    }
+
+    private async Task MoveAsync(int days)
+    {
+        var target = current.AddDays(days);
+        if (target <= Clock.Today)
+        {
+            current = target;
+            await LoadAsync();
+        }
+    }
+
+    private async Task OnDatePicked(ChangeEventArgs e)
+    {
+        if (DateOnly.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", out var d) && d <= Clock.Today)
+        {
+            current = d;
+            await LoadAsync();
+        }
+    }
+
+    private Task Close() => OnClose.InvokeAsync();
+}

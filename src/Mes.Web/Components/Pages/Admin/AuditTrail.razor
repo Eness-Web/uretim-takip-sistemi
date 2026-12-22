@@ -1,0 +1,138 @@
+@page "/admin/audit"
+@attribute [Authorize(Policy = PermissionKeys.AuditLogView)]
+@rendermode InteractiveServer
+@using Mes.Application.Auditing
+@using Mes.Domain.Auditing
+@using Mes.Web.Display
+@inject IAuditLogQuery AuditQuery
+
+<PageTitle>Denetim Kaydı · @Branding.CompanyName</PageTitle>
+
+<div class="page-header">
+    <h1>Denetim Kaydı</h1>
+</div>
+
+<div class="filters">
+    <label>Başlangıç
+        <input type="date" @bind="filter.From" @bind:after="SearchAsync" />
+    </label>
+    <label>Bitiş
+        <input type="date" @bind="filter.To" @bind:after="SearchAsync" />
+    </label>
+    <label>İşlem
+        <select @bind="actionValue" @bind:after="SearchAsync">
+            <option value="">Tümü</option>
+            @foreach (var action in Enum.GetValues<AuditAction>())
+            {
+                <option value="@action">@AuditLabels.Action(action)</option>
+            }
+        </select>
+    </label>
+    <label>Kişi / kayıt ara
+        <input placeholder="İsim, e-posta veya rol…" @bind="filter.Search" @bind:event="oninput" @bind:after="SearchDebouncedAsync" />
+    </label>
+    <button class="btn btn-ghost" @onclick="ClearAsync">Temizle</button>
+</div>
+
+@if (result is null)
+{
+    <p class="muted">Yükleniyor…</p>
+}
+else if (result.TotalCount == 0)
+{
+    <p class="muted">Bu filtreye uyan kayıt yok.</p>
+}
+else
+{
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Zaman</th>
+                    <th>Kim</th>
+                    <th>İşlem</th>
+                    <th>Kayıt</th>
+                    <th>Ayrıntı</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in result.Items)
+                {
+                    <tr>
+                        <td class="nowrap">@item.OccurredAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
+                        <td>@item.UserName</td>
+                        <td><span class="badge @AuditLabels.BadgeClass(item.Action)">@AuditLabels.Action(item.Action)</span></td>
+                        <td>
+                            <span class="muted">@AuditLabels.EntityType(item.EntityType):</span>
+                            @item.TargetName
+                        </td>
+                        <td class="details">
+                            @foreach (var line in AuditLabels.DetailLines(item.Details))
+                            {
+                                <div>@line</div>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="pager">
+        <span class="muted">@result.TotalCount kayıt · Sayfa @result.Page / @result.PageCount</span>
+        <button class="btn btn-ghost" disabled="@(result.Page <= 1)" @onclick="() => GoToAsync(result.Page - 1)">‹ Önceki</button>
+        <button class="btn btn-ghost" disabled="@(result.Page >= result.PageCount)" @onclick="() => GoToAsync(result.Page + 1)">Sonraki ›</button>
+    </div>
+}
+
+@code {
+    private readonly AuditLogFilter filter = new();
+    private PagedResult<AuditLogItem>? result;
+    private string actionValue = string.Empty;
+    private CancellationTokenSource? debounce;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        filter.Action = Enum.TryParse<AuditAction>(actionValue, out var action) ? action : null;
+        result = await AuditQuery.SearchAsync(filter);
+    }
+
+    private Task SearchAsync()
+    {
+        filter.Page = 1;
+        return LoadAsync();
+    }
+
+    // Arama kutusu: her tuşta değil, yazmayı bıraktıktan 300 ms sonra sorgula.
+    private async Task SearchDebouncedAsync()
+    {
+        debounce?.Cancel();
+        debounce = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(300, debounce.Token);
+            await SearchAsync();
+        }
+        catch (TaskCanceledException)
+        {
+            // Yeni tuşa basıldı; bu arama iptal.
+        }
+    }
+
+    private Task GoToAsync(int page)
+    {
+        filter.Page = page;
+        return LoadAsync();
+    }
+
+    private Task ClearAsync()
+    {
+        filter.From = null;
+        filter.To = null;
+        filter.Search = null;
+        actionValue = string.Empty;
+        return SearchAsync();
+    }
+}
