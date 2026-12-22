@@ -27,4 +27,4 @@ SEED_OPERATOR_PASSWORD=$operator
 SEED_TEST_USER_PASSWORD=$test
 SEED_FILL_HISTORY=true
 EOF
-echo ".env hazır. İlk yönetici: yonetici@example.com, şifresi .env içinde SEED_ADMIN_PASSWORD."
+echo ".env hazır. İlk yönetici: yonetici, şifresi .env içinde SEED_ADMIN_PASSWORD."

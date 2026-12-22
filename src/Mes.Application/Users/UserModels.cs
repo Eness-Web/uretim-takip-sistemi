@@ -8,7 +8,7 @@ namespace Mes.Application.Users;
 public sealed record UserListItem(
     Guid Id,
     string FullName,
-    string Email,
+    string UserName,
     bool IsActive,
     bool IsLockedOut,
     IReadOnlyList<string> Roles,
@@ -25,10 +25,22 @@ public sealed class UserEditModel
     [StringLength(100, ErrorMessage = "Ad soyad en fazla 100 karakter olabilir.")]
     public string FullName { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "E-posta gerekli.")]
+    /// <summary>Girişte kullanılan ad (ör. AMakine1).</summary>
+    [Required(ErrorMessage = "Kullanıcı adı gerekli.")]
+    [StringLength(50, ErrorMessage = "Kullanıcı adı en fazla 50 karakter olabilir.")]
+    [RegularExpression("^[A-Za-z0-9._-]+$", ErrorMessage = "Sadece İngilizce harf, rakam, nokta, tire ve alt çizgi kullanın.")]
+    public string UserName { get; set; } = string.Empty;
+
+    /// <summary>İsteğe bağlı iletişim bilgisi. Boş metin null sayılır.</summary>
     [EmailAddress(ErrorMessage = "Geçerli bir e-posta girin.")]
     [StringLength(256)]
-    public string Email { get; set; } = string.Empty;
+    public string? Email
+    {
+        get => _email;
+        set => _email = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+
+    private string? _email;
 
     /// <summary>Sadece yeni kullanıcıda kullanılır; düzenlemede şifre ayrı "sıfırla" işlemiyle değişir.</summary>
     [StringLength(128)]

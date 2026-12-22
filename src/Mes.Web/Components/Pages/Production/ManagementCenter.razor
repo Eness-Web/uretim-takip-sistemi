@@ -25,10 +25,17 @@ else
         <button @onclick='() => tab = "alicilar"' class="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all @(tab == "alicilar" ? "bg-blue-600 text-white" : "bg-[#0f172a] text-slate-400 hover:text-white border border-slate-700")">
             <NavIcon Name="mail" /> Rapor Alıcıları
         </button>
+        <button @onclick='() => tab = "personel"' class="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all @(tab == "personel" ? "bg-blue-600 text-white" : "bg-[#0f172a] text-slate-400 hover:text-white border border-slate-700")">
+            <NavIcon Name="users" /> Personel
+        </button>
     </div>
 
     <div class="pt-6 space-y-6">
-        @if (tab == "hedefler")
+        @if (tab == "personel")
+        {
+            <PersonnelPanel />
+        }
+        else if (tab == "hedefler")
         {
             @* Aylık Hedefler *@
             <div class="bg-[#0f172a] border border-slate-700 rounded-2xl p-6">

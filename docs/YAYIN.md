@@ -7,7 +7,7 @@ Paket üç parçadan oluşur: `web` (Caddy, HTTPS), `app` (uygulama), `db` (MySQ
 2. `sh tools/create-env.sh demo.example.com` → rastgele şifrelerle `.env` oluşur (alan adı yoksa boş bırak: `localhost`).
 3. Alan adının DNS kaydını sunucuya yönlendir; 80 ve 443 portlarını aç.
 4. `docker compose up -d --build` → tablolar ve sahte veriler ilk açılışta kendiliğinden kurulur.
-5. `yonetici@example.com` ile gir (şifre `.env` → `SEED_ADMIN_PASSWORD`), şifreyi panelden değiştir.
+5. Kullanıcı adı `yonetici` ile gir (şifre `.env` → `SEED_ADMIN_PASSWORD`), şifreyi panelden değiştir.
 
 ## Güncelleme
 `git pull` ve `docker compose up -d --build`. Veriler ve oturumlar korunur. Öncesinde yedek al.

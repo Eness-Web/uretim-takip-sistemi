@@ -31,22 +31,22 @@ internal sealed class AccountService : IAccountService
         _sessions = sessions;
     }
 
-    public async Task<LoginResult> LoginAsync(string email, string password, ClientInfo client)
+    public async Task<LoginResult> LoginAsync(string userName, string password, ClientInfo client)
     {
         var ip = IpAddressNormalizer.Normalize(client.IpAddress);
-        email = email?.Trim() ?? string.Empty;
+        userName = userName?.Trim() ?? string.Empty;
 
         // Engelli IP: şifreye hiç bakılmaz (hesap kilitlenmesine de yol açmaz).
         if (await _throttle.IsBlockedAsync(ip))
         {
-            await _throttle.RecordAsync(email, null, ip, LoginFailureReason.IpBlocked);
+            await _throttle.RecordAsync(userName, null, ip, LoginFailureReason.IpBlocked);
             return LoginResult.IpBlocked;
         }
 
-        var user = await _userManager.FindByEmailAsync(email);
+        var user = await _userManager.FindByNameAsync(userName);
         if (user is null)
         {
-            await FailAsync(null, email, ip, LoginFailureReason.UnknownUser, "Kullanıcı bulunamadı");
+            await FailAsync(null, userName, ip, LoginFailureReason.UnknownUser, "Kullanıcı bulunamadı");
             return LoginResult.InvalidCredentials;
         }
 
@@ -59,7 +59,7 @@ internal sealed class AccountService : IAccountService
         if (result.Succeeded)
         {
             await SignInWithSessionAsync(user, client);
-            await _throttle.RecordAsync(email, user.Id, ip, null);
+            await _throttle.RecordAsync(userName, user.Id, ip, null);
             await _audit.LogAsync(new AuditEntry(AuditAction.LoginSucceeded, "User", user.Id.ToString(), user.Id, user.UserName!,
                 new { Ip = ip }));
             return LoginResult.Succeeded;
@@ -67,11 +67,11 @@ internal sealed class AccountService : IAccountService
 
         if (result.IsLockedOut)
         {
-            await FailAsync(user, email, ip, LoginFailureReason.LockedOut, "Hesap kilitli");
+            await FailAsync(user, userName, ip, LoginFailureReason.LockedOut, "Hesap kilitli");
             if (!wasLocked)
             {
                 // Kilidi bu deneme koydu: güvenlik olayı olarak bir kez yaz.
-                await _throttle.LogEventAsync(SecurityEventType.AccountLocked, ip, email, user.Id,
+                await _throttle.LogEventAsync(SecurityEventType.AccountLocked, ip, userName, user.Id,
                     "Art arda hatalı şifre nedeniyle hesap kilitlendi");
             }
 
@@ -80,7 +80,7 @@ internal sealed class AccountService : IAccountService
 
         // Pasif kullanıcı (IsNotAllowed) ve yanlış şifre ekranda AYNI mesajı alır:
         // aksi halde şifreyi bilmeyen biri "bu hesap var ama pasif" bilgisini öğrenebilir.
-        await FailAsync(user, email, ip,
+        await FailAsync(user, userName, ip,
             result.IsNotAllowed ? LoginFailureReason.InactiveUser : LoginFailureReason.WrongPassword,
             result.IsNotAllowed ? "Pasif kullanıcı" : "Hatalı şifre");
         return LoginResult.InvalidCredentials;
@@ -105,10 +105,10 @@ internal sealed class AccountService : IAccountService
             [new Claim(SessionClaimTypes.SessionId, sessionId.ToString())]);
     }
 
-    private async Task FailAsync(AppUser? user, string attemptedEmail, string ip, LoginFailureReason reason, string text)
+    private async Task FailAsync(AppUser? user, string attemptedName, string ip, LoginFailureReason reason, string text)
     {
-        await _throttle.RecordAsync(attemptedEmail, user?.Id, ip, reason);
-        await _audit.LogAsync(new AuditEntry(AuditAction.LoginFailed, "User", user?.Id.ToString() ?? attemptedEmail,
-            user?.Id, attemptedEmail, new { Reason = text, Ip = ip }));
+        await _throttle.RecordAsync(attemptedName, user?.Id, ip, reason);
+        await _audit.LogAsync(new AuditEntry(AuditAction.LoginFailed, "User", user?.Id.ToString() ?? attemptedName,
+            user?.Id, attemptedName, new { Reason = text, Ip = ip }));
     }
 }

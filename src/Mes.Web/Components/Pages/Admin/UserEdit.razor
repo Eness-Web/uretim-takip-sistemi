@@ -45,7 +45,12 @@ else
             <InputText id="fullName" @bind-Value="model.FullName" />
             <ValidationMessage For="() => model.FullName" />
 
-            <label for="email">E-posta</label>
+            <label for="username">Kullanıcı adı</label>
+            <InputText id="username" @bind-Value="model.UserName" autocomplete="off" />
+            <small class="muted">Girişte bu ad yazılır, ör. AMakine1. Büyük/küçük harf fark etmez.</small>
+            <ValidationMessage For="() => model.UserName" />
+
+            <label for="email">E-posta (isteğe bağlı)</label>
             <InputText id="email" @bind-Value="model.Email" autocomplete="off" />
             <ValidationMessage For="() => model.Email" />
 

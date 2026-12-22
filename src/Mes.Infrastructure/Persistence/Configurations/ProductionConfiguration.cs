@@ -61,12 +61,23 @@ internal class DowntimeReasonConfiguration : IEntityTypeConfiguration<DowntimeRe
     }
 }
 
+internal class PersonnelConfiguration : IEntityTypeConfiguration<Personnel>
+{
+    public void Configure(EntityTypeBuilder<Personnel> b)
+    {
+        b.ToTable("Personnel");
+        b.Property(x => x.FullName).HasMaxLength(100).IsRequired();
+        b.HasIndex(x => x.FullName).IsUnique();
+    }
+}
+
 internal class ProductionRecordConfiguration : IEntityTypeConfiguration<ProductionRecord>
 {
     public void Configure(EntityTypeBuilder<ProductionRecord> b)
     {
         b.ToTable("ProductionRecords");
         b.Property(x => x.OperatorName).HasMaxLength(256).IsRequired();
+        b.HasOne<Personnel>().WithMany().HasForeignKey(x => x.PersonnelId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.Unit).HasConversion<string>().HasMaxLength(10);
         b.HasOne(x => x.Line).WithMany().HasForeignKey(x => x.LineId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Machine).WithMany().HasForeignKey(x => x.MachineId).OnDelete(DeleteBehavior.Restrict);
@@ -97,6 +108,7 @@ internal class MachineStartConfiguration : IEntityTypeConfiguration<MachineStart
     {
         b.ToTable("MachineStarts");
         b.Property(x => x.OperatorName).HasMaxLength(256).IsRequired();
+        b.HasOne<Personnel>().WithMany().HasForeignKey(x => x.PersonnelId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.Note).HasMaxLength(500);
         b.HasOne(x => x.Machine).WithMany().HasForeignKey(x => x.MachineId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Product).WithMany().HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Restrict);
@@ -135,9 +147,11 @@ internal class DowntimeRecordConfiguration : IEntityTypeConfiguration<DowntimeRe
     {
         b.ToTable("DowntimeRecords");
         b.Property(x => x.OperatorName).HasMaxLength(256).IsRequired();
+        b.HasOne<Personnel>().WithMany().HasForeignKey(x => x.PersonnelId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.Note).HasMaxLength(500);
         b.Property(x => x.Cause).HasMaxLength(500);
         b.Property(x => x.Resolution).HasMaxLength(500);
+        b.Property(x => x.EndedByName).HasMaxLength(100);
         b.HasOne(x => x.Machine).WithMany().HasForeignKey(x => x.MachineId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.Reason).WithMany().HasForeignKey(x => x.ReasonId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Shift>().WithMany().HasForeignKey(x => x.ShiftId).OnDelete(DeleteBehavior.Restrict);

@@ -78,6 +78,7 @@ public static class DependencyInjection
         services.AddScoped<IReportExportService, ReportExportService>();
         services.AddScoped<IProductionSettingsService, ProductionSettingsService>();
         services.AddScoped<ICapacityService, CapacityService>();
+        services.AddScoped<IPersonnelService, PersonnelService>();
         services.AddScoped<ITankService, TankService>();
 
         // Raporlama ve e-posta

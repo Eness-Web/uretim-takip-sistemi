@@ -53,7 +53,7 @@ internal sealed class UserService : IUserService
 
         var users = await db.Users.AsNoTracking()
             .OrderBy(u => u.FullName)
-            .Select(u => new { u.Id, u.FullName, u.Email, u.IsActive, u.LockoutEnd, u.CreatedAtUtc })
+            .Select(u => new { u.Id, u.FullName, u.UserName, u.IsActive, u.LockoutEnd, u.CreatedAtUtc })
             .ToListAsync();
 
         var rolesByUser = (await (
@@ -66,7 +66,7 @@ internal sealed class UserService : IUserService
         var now = _clock.GetUtcNow();
         return users
             .Select(u => new UserListItem(
-                u.Id, u.FullName, u.Email ?? string.Empty, u.IsActive,
+                u.Id, u.FullName, u.UserName ?? string.Empty, u.IsActive,
                 u.LockoutEnd > now,
                 rolesByUser[u.Id].Order().ToList(),
                 u.CreatedAtUtc))
@@ -88,7 +88,8 @@ internal sealed class UserService : IUserService
         {
             Id = user.Id,
             FullName = user.FullName,
-            Email = user.Email ?? string.Empty,
+            UserName = user.UserName ?? string.Empty,
+            Email = user.Email,
             RoleIds = await db.UserRoles.Where(ur => ur.UserId == id).Select(ur => ur.RoleId).ToListAsync()
         };
     }
@@ -115,12 +116,10 @@ internal sealed class UserService : IUserService
         using var scope = _scopeFactory.CreateScope();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
 
-        var email = model.Email.Trim();
         var user = new AppUser
         {
-            UserName = email,
-            Email = email,
-            EmailConfirmed = true,
+            UserName = model.UserName.Trim(),
+            Email = model.Email,
             FullName = model.FullName.Trim(),
             IsActive = true,
             CreatedAtUtc = _clock.GetUtcNow().UtcDateTime
@@ -133,7 +132,7 @@ internal sealed class UserService : IUserService
         result = await userManager.AddToRolesAsync(user, roleNames);
         if (!result.Succeeded) return ToResult(result);
 
-        await LogAsync(actor, AuditAction.Created, user.Id, new { user.FullName, user.Email, Roles = roleNames });
+        await LogAsync(actor, AuditAction.Created, user.Id, new { user.FullName, user.UserName, user.Email, Roles = roleNames });
         model.Id = user.Id; // ekran aynı kayıtta erişim alanını da atayabilsin
         return OperationResult.Ok();
     }
@@ -160,11 +159,10 @@ internal sealed class UserService : IUserService
             return OperationResult.Fail("Kendi rollerinizi değiştiremezsiniz.");
         }
 
-        var before = new { user.FullName, user.Email };
-        var email = model.Email.Trim();
+        var before = new { user.FullName, user.UserName, user.Email };
         user.FullName = model.FullName.Trim();
-        user.Email = email;
-        user.UserName = email;
+        user.UserName = model.UserName.Trim();
+        user.Email = model.Email;
 
         var result = await userManager.UpdateAsync(user); // doğrulama + normalize (büyük harf) burada
         if (!result.Succeeded) return ToResult(result);
@@ -184,7 +182,7 @@ internal sealed class UserService : IUserService
         await LogAsync(actor, AuditAction.Updated, user.Id, new
         {
             Before = before,
-            After = new { user.FullName, user.Email },
+            After = new { user.FullName, user.UserName, user.Email },
             AddedRoles = toAdd,
             RemovedRoles = toRemove
         });

@@ -64,6 +64,17 @@ internal sealed class ProductionTestBed
     public int OtherLineProductId { get; }
     public int MachineId { get; }
     public int ReasonId { get; }
+    public int PersonnelId { get; }
+
+    /// <summary>Test saatine göre o an çalışan vardiya.</summary>
+    public int ShiftId
+    {
+        get
+        {
+            using var db = Db.CreateDbContext();
+            return ShiftSchedule.Current(db.Shifts.ToList(), Clock.LocalNow)!.Value.Shift.Id;
+        }
+    }
 
     public ProductionTestBed()
     {
@@ -78,6 +89,8 @@ internal sealed class ProductionTestBed
         db.Lines.AddRange(line, other);
         var reason = new DowntimeReason { Name = "Mekanik arıza" };
         db.DowntimeReasons.Add(reason);
+        var person = new Personnel { FullName = "Test Personeli" };
+        db.Personnel.Add(person);
         db.SaveChanges();
 
         var product = new Product { Code = "P1", Name = "Test Ürünü", LineId = line.Id, IdealRatePerHour = 1000 };
@@ -99,6 +112,7 @@ internal sealed class ProductionTestBed
         MachineId = line.Machines[0].Id;
         PackMachineId = line.Machines[1].Id;
         ReasonId = reason.Id;
+        PersonnelId = person.Id;
     }
 
     public int PackMachineId { get; }
@@ -112,6 +126,8 @@ internal sealed class ProductionTestBed
     /// <summary>Sadece verilen yetkilere sahip kullanıcıyla operatör servisi.</summary>
     public OperatorService OperatorWith(params string[] permissionKeys) =>
         new(Db, new PermissionGuard(new OnlyPermissions(permissionKeys), new FakeCurrentUser(OperatorId)), Clock, Audit(), Access, Notifier);
+
+    public PersonnelService Personnel() => new(Db, Guard(), Audit());
 
     public ProductionDashboardService Dashboard() => new(Db, Guard(), Clock, new ProductionStats(Clock), Access);
 

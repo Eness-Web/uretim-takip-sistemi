@@ -88,7 +88,7 @@ else
                         @foreach (var s in sessions)
                         {
                             <tr>
-                                <td>@s.FullName<br /><span class="muted small">@s.Email</span></td>
+                                <td>@s.FullName<br /><span class="muted small">@s.UserName</span></td>
                                 <td class="nowrap">@Local(s.CreatedAtUtc)</td>
                                 <td class="nowrap">@Local(s.LastActivityAtUtc)</td>
                                 <td class="nowrap">@s.IpAddress</td>
@@ -127,13 +127,13 @@ else
         {
             <div class="table-wrap">
                 <table class="data-table">
-                    <thead><tr><th>Ad Soyad</th><th>E-posta</th><th>Kilit bitişi</th>@if (canManage) { <th class="col-actions">İşlem</th> }</tr></thead>
+                    <thead><tr><th>Ad Soyad</th><th>Kullanıcı adı</th><th>Kilit bitişi</th>@if (canManage) { <th class="col-actions">İşlem</th> }</tr></thead>
                     <tbody>
                         @foreach (var a in locked)
                         {
                             <tr>
                                 <td>@a.FullName</td>
-                                <td>@a.Email</td>
+                                <td>@a.UserName</td>
                                 <td class="nowrap">@Local(a.LockedUntilUtc)</td>
                                 @if (canManage)
                                 {
@@ -158,7 +158,7 @@ else
         {
             <div class="table-wrap">
                 <table class="data-table">
-                    <thead><tr><th>Zaman</th><th>Olay</th><th>IP</th><th>E-posta</th><th>Ayrıntı</th></tr></thead>
+                    <thead><tr><th>Zaman</th><th>Olay</th><th>IP</th><th>Kullanıcı adı</th><th>Ayrıntı</th></tr></thead>
                     <tbody>
                         @foreach (var e in events)
                         {
@@ -166,7 +166,7 @@ else
                                 <td class="nowrap">@Local(e.OccurredAtUtc)</td>
                                 <td><span class="badge @SecurityLabels.EventBadge(e.Type)">@SecurityLabels.Event(e.Type)</span></td>
                                 <td class="nowrap">@(e.IpAddress ?? "—")</td>
-                                <td>@(e.Email ?? "—")</td>
+                                <td>@(e.UserName ?? "—")</td>
                                 <td>@e.Details</td>
                             </tr>
                         }
@@ -190,13 +190,13 @@ else
         {
             <div class="table-wrap">
                 <table class="data-table">
-                    <thead><tr><th>Zaman</th><th>E-posta</th><th>IP</th><th>Sonuç</th></tr></thead>
+                    <thead><tr><th>Zaman</th><th>Kullanıcı adı</th><th>IP</th><th>Sonuç</th></tr></thead>
                     <tbody>
                         @foreach (var a in attempts)
                         {
                             <tr>
                                 <td class="nowrap">@Local(a.AttemptedAtUtc)</td>
-                                <td>@a.Email</td>
+                                <td>@a.UserName</td>
                                 <td class="nowrap">@a.IpAddress</td>
                                 <td><span class="badge @(a.Succeeded ? "badge-muted" : "badge-warn")">@SecurityLabels.Failure(a.FailureReason)</span></td>
                             </tr>

@@ -32,13 +32,13 @@ _Son güncelleme: 2026-12-22_
   - Girişteki "Yönetici olarak gir / Operatör olarak gir" butonları ve demo giriş kodu kaldırıldı (`DemoOptions` yok). Sahte geçmiş artık `Seed:FillHistory` ayarıyla doldurulur.
   - Makineler anonim: her hatta "Makine 1…5" (A/B/C, toplam 15). Eski kurulumda adlar seed'de yeniden yazılır, eksik makine eklenir (Id'ler korunur).
   - Yetki modeli NAS mantığı: **rol = ne yapabilir**, **erişim alanı = nerede** (`UserAccessGrants` tablosu, migration `UserAccessGrants`). Bir satır: tüm fabrika / bir hattın tamamı / tek makine. Kullanıcı düzenleme ekranında "Erişim alanı" bölümünden atanır, audit'e yazılır.
-  - 15 makine hesabı: `AMakine1@example.com` … `CMakine5@example.com`, hepsi "Operatör" rolünde, her biri sadece kendi makinesine erişir (şifre `Seed:OperatorPassword`, user-secrets). Tek makineli hesap operatör ekranında doğrudan makinesine gider.
+  - 15 makine hesabı: `AMakine1` … `CMakine5`, hepsi "Operatör" rolünde, her biri sadece kendi makinesine erişir (şifre `Seed:OperatorPassword`, user-secrets). Tek makineli hesap operatör ekranında doğrudan makinesine gider.
   - Erişim alanı her yerde sunucuda uygulanır: pano, hat haftası, makine detayı, operatör ekranı, geçmiş, raporlar, makine listeleri. Alan dışındaki makine "bulunamadı" döner (adres çubuğuna Id yazmak işe yaramaz). Sadece makineye erişen kişi hat toplamlarını (hat üretimi/hedef) görmez.
-  - Yeni rol "Hat Mühendisi" + örnek hesap `muhendis@example.com` (A Hattı); `production.edit-past` ile bitmiş vardiyaları da düzeltir, `production.delete` ile siler (Enes'in son kararı; migration `EngineerCanDelete`). Silme yetkisi rol ekranında "Geçmiş üretim kayıtlarını sil (iptal et)" olarak görünür, istenen role verilip alınır.
-  - Seed artık var olan bir role sadece YENİ çıkan yetkileri ekler; rol ekranından kaldırılan yetki açılışta geri gelmez (son söz rol ekranında). Örnek `direktor@example.com` (tüm fabrika).
+  - Yeni rol "Hat Mühendisi" + örnek hesap `muhendis` (A Hattı); `production.edit-past` ile bitmiş vardiyaları da düzeltir, `production.delete` ile siler (Enes'in son kararı; migration `EngineerCanDelete`). Silme yetkisi rol ekranında "Geçmiş üretim kayıtlarını sil (iptal et)" olarak görünür, istenen role verilip alınır.
+  - Seed artık var olan bir role sadece YENİ çıkan yetkileri ekler; rol ekranından kaldırılan yetki açılışta geri gelmez (son söz rol ekranında). Örnek `direktor` (tüm fabrika).
   - Operatör kuralları: vardiyada tek start, tek kapanış (üretim sonu); duruş çok kez açılabilir ama aynı anda tek açık duruş; **duruş arıza sebebi ve çözüm yazılmadan kapanmaz** (yeni `Cause` alanı, migration `RecordCauseAndCancelTime`).
   - Operatör kayıtları silemez, sadece **düzeltir** (start: ürün/not, duruş: neden/not/sebep/çözüm, kapanış: net/fire) ve sadece içinde bulunduğu vardiyada. Hat mühendisi geçmiş kayıtları da düzeltir ve siler (yetki rol ekranından yönetilir). Silme = iptal işareti + zaman, satır kalır. Eski/yeni değerler audit'e yazılır.
-  - Eski tek "Demo Operatör" (`operator@example.com`) pasife alındı (silinmedi).
+  - Eski tek "Demo Operatör" (`operator`) pasife alındı (silinmedi).
   - Erişim alanından önce açılmış ve hiç erişim satırı olmayan kullanıcılara bir kez "tüm fabrika" verildi (migration `BackfillPlantWideAccess`; ör. Enes'in yönetici hesabı panoda hiç hat görmüyordu).
   - Kullanıcı formunda (yeni ve düzenleme) "Görebileceği yer" bölümü: Tüm fabrika / A-B-C Hattı (hattın tamamı) / "Tek makine seç". Tek "Kaydet" kullanıcıyı ve erişim alanını birlikte yazar; hiçbir yer seçilmezse uyarı çıkar.
   - Sahte geçmiş süren vardiyaya artık yazılmıyor (önceden yazılan sahte "start" yüzünden operatör makineyi başlatamıyordu). Pano 30 sn'de bir kendini yeniler ("Canlı").
@@ -50,6 +50,7 @@ _Son güncelleme: 2026-12-22_
   - Excel indirme: `GET /reports/export` → `IReportExportService` (ClosedXML, MIT lisans). Raporlar: Genel Görünüm, Hat Verimliliği, Hat Duruşları, Gün Sonu. Aralık serbest, en fazla 366 gün.
   - Sayılar panoyla aynı motordan (`ProductionStats`). `reports.view` ve erişim alanı sunucuda uygulanır; hattın tamamını görmeyen kişiye hat toplamları yazılmaz. Makine filtresi makine satırlarını daraltır, hat toplamlarını değiştirmez.
 
+- **Kullanıcı adı ve personel seçimi (2026-12-22, migration `UserNamesAndPersonnel`):** Giriş kullanıcı adıyla (e-posta isteğe bağlı bilgi, girişte geçmez; '@' yasak). Operatör ekranında start, duruş başlat/bitir ve kapanış için vardiya + operatör seçmek zorunlu; sunucu da denetler, seçilen vardiya o an çalışan vardiya olmalı. Kayda seçilen personelin adı yazılır, hesap `OperatorId`'de kalır. Personel listesi: Yönetim Merkezi → Personel (silinmez, pasife alınır). Kapanışta net yazılırken canlı yüzde (`MachineEfficiency.FromClosing`).
 - **Yayın paketi (2026-12-22):** `docker-compose.yml` = Caddy (HTTPS) + uygulama + MySQL; kurulum `docs/YAYIN.md`. Yayında migration açılışta uygulanır (`Database:MigrateOnStartup`), çerez anahtarları kalıcı klasörde (`DataProtection:KeysPath`). Şifreleri `tools/create-env.sh` üretir. GitHub Actions (`ci.yml`) her gönderimde testleri çalıştırır ve paketi temiz Linux'ta kurup dener (`tools/docker-smoke-test.sh`). Bu bilgisayarda Docker kurulu değil.
 
 - **Verim (KPI) ve canlı pano (2026-12-22, Enes'in tarifi):**
@@ -75,8 +76,8 @@ _Son güncelleme: 2026-12-22_
 - Eski giriş denemesi / güvenlik olayı / oturum kayıtları için saklama (temizleme) politikası henüz yok.
 
 ## Derleme / test
-- `dotnet build Mes.sln`: 0 hata. `dotnet test`: 123/123 başarılı (2026-12-22). Tarayıcıda iki ayrı oturumla (direktör + AMakine5) start → duruş → bitiş → kapanış aynı saniyede panoya yansıdı; mühendis hesabıyla silme denendi. Şifre öneri ekranı tarayıcıda denenmedi.
-- Tarayıcıda: giriş ekranında demo butonları yok; `AMakine1@example.com` panoda sadece A Hattı / Makine 1'i görüyor; `/production/machine/2` "Makine bulunamadı", `/operator?machine=2` erişilemiyor; `/operator` doğrudan Makine 1'e gidiyor; geçmişte "Düzelt" var, "Sil" yok.
+- `dotnet build Mes.sln`: 0 hata. `dotnet test`: 132/132 başarılı (2026-12-22). Tarayıcıda iki ayrı oturumla (direktör + AMakine5) start → duruş → bitiş → kapanış aynı saniyede panoya yansıdı; mühendis hesabıyla silme denendi. Şifre öneri ekranı tarayıcıda denenmedi.
+- Tarayıcıda: giriş ekranında demo butonları yok; `AMakine1` panoda sadece A Hattı / Makine 1'i görüyor; `/production/machine/2` "Makine bulunamadı", `/operator?machine=2` erişilemiyor; `/operator` doğrudan Makine 1'e gidiyor; geçmişte "Düzelt" var, "Sil" yok.
 - Vardiya dışı düzeltme yasağı testlerle doğrulandı (tarayıcıda denenmedi).
 
 ## Sıradaki adım

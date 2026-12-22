@@ -13,10 +13,10 @@ public class ProductionServiceTests
     private readonly ProductionTestBed _bed = new();
 
     private MachineStartModel Start(int? machineId = null, int? productId = null) =>
-        new() { MachineId = machineId ?? _bed.MachineId, ProductId = productId ?? _bed.ProductId };
+        new() { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, MachineId = machineId ?? _bed.MachineId, ProductId = productId ?? _bed.ProductId };
 
     private ClosingModel Close(int good, int scrap = 0, int? machineId = null) =>
-        new() { MachineId = machineId ?? _bed.MachineId, GoodQuantity = good, ScrapQuantity = scrap };
+        new() { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, MachineId = machineId ?? _bed.MachineId, GoodQuantity = good, ScrapQuantity = scrap };
 
     [Fact]
     public async Task Start_SetsMachineRunning_AndOnlyOncePerShift()
@@ -64,7 +64,7 @@ public class ProductionServiceTests
     {
         var service = _bed.Operator();
         await service.StartMachineAsync(Start());
-        await service.StartDowntimeAsync(new DowntimeStartModel { MachineId = _bed.MachineId, ReasonId = _bed.ReasonId });
+        await service.StartDowntimeAsync(new DowntimeStartModel { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, MachineId = _bed.MachineId, ReasonId = _bed.ReasonId });
 
         var result = await service.CloseShiftAsync(Close(6000));
 
@@ -188,11 +188,11 @@ public class ProductionServiceTests
     {
         var service = Operator();
         await service.StartMachineAsync(Start());
-        await service.StartDowntimeAsync(new DowntimeStartModel { MachineId = _bed.MachineId, ReasonId = _bed.ReasonId });
+        await service.StartDowntimeAsync(new DowntimeStartModel { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, MachineId = _bed.MachineId, ReasonId = _bed.ReasonId });
         var open = (await service.GetPanelAsync(_bed.MachineId))!.OpenDowntime!;
 
-        Assert.False((await service.EndDowntimeAsync(new DowntimeEndModel { DowntimeId = open.Id, Resolution = "Çözüldü" })).Succeeded);
-        Assert.False((await service.EndDowntimeAsync(new DowntimeEndModel { DowntimeId = open.Id, Cause = "Sensör" })).Succeeded);
+        Assert.False((await service.EndDowntimeAsync(new DowntimeEndModel { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, DowntimeId = open.Id, Resolution = "Çözüldü" })).Succeeded);
+        Assert.False((await service.EndDowntimeAsync(new DowntimeEndModel { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, DowntimeId = open.Id, Cause = "Sensör" })).Succeeded);
         Assert.NotNull((await service.GetPanelAsync(_bed.MachineId))!.OpenDowntime); // hâlâ açık
     }
 
@@ -203,7 +203,7 @@ public class ProductionServiceTests
         await service.StartMachineAsync(Start());
         for (var i = 0; i < 2; i++)
         {
-            Assert.True((await service.StartDowntimeAsync(new DowntimeStartModel { MachineId = _bed.MachineId, ReasonId = _bed.ReasonId })).Succeeded);
+            Assert.True((await service.StartDowntimeAsync(new DowntimeStartModel { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, MachineId = _bed.MachineId, ReasonId = _bed.ReasonId })).Succeeded);
             var open = (await service.GetPanelAsync(_bed.MachineId))!.OpenDowntime!;
             Assert.True((await service.EndDowntimeAsync(End(open.Id))).Succeeded);
         }
@@ -240,14 +240,14 @@ public class ProductionServiceTests
         Assert.Equal(0, line.Kpi.TargetQuantity, 3); // hat hedefi/toplamı görünmez
     }
 
-    private static DowntimeEndModel End(long id) => new() { DowntimeId = id, Cause = "Sensör kirli", Resolution = "Temizlendi" };
+    private DowntimeEndModel End(long id) => new() { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, DowntimeId = id, Cause = "Sensör kirli", Resolution = "Temizlendi" };
 
     [Fact]
     public async Task Downtime_StartAndEnd_ComputesDuration_AndLowersLiveEfficiency()
     {
         var service = _bed.Operator();
         await service.StartMachineAsync(Start());
-        var start = new DowntimeStartModel { MachineId = _bed.MachineId, ReasonId = _bed.ReasonId };
+        var start = new DowntimeStartModel { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, MachineId = _bed.MachineId, ReasonId = _bed.ReasonId };
 
         Assert.True((await service.StartDowntimeAsync(start)).Succeeded);
         Assert.False((await service.StartDowntimeAsync(start)).Succeeded); // aynı makinede ikinci açık duruş yok
@@ -269,7 +269,7 @@ public class ProductionServiceTests
         var service = _bed.Operator();
         await service.StartMachineAsync(Start());
         _bed.Clock.LocalNowValue = ProductionTestBed.Now.AddMinutes(5);
-        await service.StartDowntimeAsync(new DowntimeStartModel { MachineId = _bed.MachineId, ReasonId = _bed.ReasonId });
+        await service.StartDowntimeAsync(new DowntimeStartModel { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, MachineId = _bed.MachineId, ReasonId = _bed.ReasonId });
         var open = (await service.GetPanelAsync(_bed.MachineId))!.OpenDowntime!;
         _bed.Clock.LocalNowValue = ProductionTestBed.Now.AddMinutes(15);
         await service.EndDowntimeAsync(End(open.Id));

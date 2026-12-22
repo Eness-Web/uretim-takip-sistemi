@@ -14,6 +14,7 @@ namespace Mes.Infrastructure.Production;
 /// <summary>
 /// Operatör akışı. Kurallar:
 /// - Kullanıcı sadece erişim alanındaki makinelerde işlem yapar (makine hesabı = tek makine).
+/// - Her işlemde vardiya ve personel seçilmiş olmalı; seçilen vardiya o an çalışan vardiya olmalı. Kayda personelin adı yazılır.
 /// - Bir makine bir vardiyada bir kez başlatılır (Start) ve bir kez kapatılır (Kapanış / üretim sonu).
 /// - Duruş vardiyada birden çok kez açılabilir; aynı anda tek açık duruş olur. Kapatırken arıza sebebi ve çözüm zorunlu.
 /// - Kapanış için makine bu vardiyada başlatılmış olmalı ve açık duruşu olmamalı.
@@ -131,7 +132,9 @@ internal sealed class OperatorService : IOperatorService
                 _clock.ToLocal(closing.CreatedAtUtc), closing.OperatorName, CanEdit: true),
             todayStarts, shiftDowntimes.Count + await db.DowntimeRecords.CountAsync(d => d.MachineId == machineId && d.ProductionDate == date
                 && d.ShiftId != shift.Id && !d.IsCancelled), todayClosings,
-            downtimeMinutes, capacityPerShift, efficiency, products, reasons);
+            downtimeMinutes, capacityPerShift, efficiency, products, reasons,
+            await db.Shifts.AsNoTracking().OrderBy(s => s.SortOrder).Select(s => new ShiftOption(s.Id, s.Name, s.Start, s.End)).ToListAsync(),
+            await db.Personnel.AsNoTracking().Where(p => p.IsActive).OrderBy(p => p.FullName).Select(p => new PersonOption(p.Id, p.FullName)).ToListAsync());
     }
 
     public async Task<OperationResult> StartMachineAsync(MachineStartModel model)
@@ -151,6 +154,8 @@ internal sealed class OperatorService : IOperatorService
         var current = await GetCurrentShiftAsync(db);
         if (current is null) return OperationResult.Fail("Şu an tanımlı bir vardiya yok.");
         var (shift, date) = current.Value;
+        var (person, choiceError) = await CheckChoiceAsync(db, shift, model);
+        if (person is null) return OperationResult.Fail(choiceError!);
 
         if (await db.MachineStarts.AnyAsync(s => s.MachineId == machine.Id && s.ProductionDate == date && s.ShiftId == shift.Id && !s.IsCancelled))
         {
@@ -165,14 +170,15 @@ internal sealed class OperatorService : IOperatorService
             ProductionDate = date,
             StartedAtUtc = _clock.UtcNow,
             Note = Clean(model.Note),
+            PersonnelId = person.Id,
             OperatorId = actor.UserId!.Value,
-            OperatorName = actor.DisplayName
+            OperatorName = person.FullName
         };
         db.MachineStarts.Add(start);
         await db.SaveChangesAsync();
 
         await CompletedAsync(actor, AuditAction.MachineStarted, "MachineStart", start.Id,
-            new { Machine = machine.Name, Product = product.Code, Shift = shift.Name, Date = date });
+            new { Machine = machine.Name, Operator = person.FullName, Product = product.Code, Shift = shift.Name, Date = date });
         return OperationResult.Ok();
     }
 
@@ -196,6 +202,8 @@ internal sealed class OperatorService : IOperatorService
         var current = await GetCurrentShiftAsync(db);
         if (current is null) return OperationResult.Fail("Şu an tanımlı bir vardiya yok.");
         var (shift, date) = current.Value;
+        var (person, choiceError) = await CheckChoiceAsync(db, shift, model);
+        if (person is null) return OperationResult.Fail(choiceError!);
 
         if (await db.ProductionRecords.AnyAsync(r => r.MachineId == machine.Id && r.ProductionDate == date && r.ShiftId == shift.Id && !r.IsCancelled))
         {
@@ -210,13 +218,14 @@ internal sealed class OperatorService : IOperatorService
             ProductionDate = date,
             StartedAtUtc = _clock.UtcNow,
             Note = Clean(model.Note),
+            PersonnelId = person.Id,
             OperatorId = actor.UserId!.Value,
-            OperatorName = actor.DisplayName
+            OperatorName = person.FullName
         };
         db.DowntimeRecords.Add(record);
         await db.SaveChangesAsync();
 
-        await CompletedAsync(actor, AuditAction.DowntimeStarted, "Downtime", record.Id, new { Machine = machine.Name, Reason = reason.Name });
+        await CompletedAsync(actor, AuditAction.DowntimeStarted, "Downtime", record.Id, new { Machine = machine.Name, Operator = person.FullName, Reason = reason.Name });
         return OperationResult.Ok();
     }
 
@@ -240,11 +249,16 @@ internal sealed class OperatorService : IOperatorService
         if (!await InScopeAsync(record.Machine)) return OperationResult.Fail(OutOfScopeMessage);
         if (!record.IsOpen) return OperationResult.Fail("Bu duruş zaten bitirilmiş.");
 
-        record.End(_clock.UtcNow, model.Cause, model.Resolution);
+        var current = await GetCurrentShiftAsync(db);
+        if (current is null) return OperationResult.Fail("Şu an tanımlı bir vardiya yok.");
+        var (person, choiceError) = await CheckChoiceAsync(db, current.Value.Shift, model);
+        if (person is null) return OperationResult.Fail(choiceError!);
+
+        record.End(_clock.UtcNow, model.Cause, model.Resolution, person.FullName);
         await db.SaveChangesAsync();
 
         await CompletedAsync(actor, AuditAction.DowntimeEnded, "Downtime", record.Id,
-            new { Machine = record.Machine.Name, Minutes = Math.Round(record.DurationMinutes(_clock.UtcNow)), record.Cause, record.Resolution });
+            new { Machine = record.Machine.Name, Operator = person.FullName, Minutes = Math.Round(record.DurationMinutes(_clock.UtcNow)), record.Cause, record.Resolution });
         return OperationResult.Ok();
     }
 
@@ -262,6 +276,8 @@ internal sealed class OperatorService : IOperatorService
         var current = await GetCurrentShiftAsync(db);
         if (current is null) return OperationResult.Fail("Şu an tanımlı bir vardiya yok.");
         var (shift, date) = current.Value;
+        var (person, choiceError) = await CheckChoiceAsync(db, shift, model);
+        if (person is null) return OperationResult.Fail(choiceError!);
 
         var start = await db.MachineStarts.Include(s => s.Product)
             .FirstOrDefaultAsync(s => s.MachineId == machine.Id && s.ProductionDate == date && s.ShiftId == shift.Id && !s.IsCancelled);
@@ -289,15 +305,16 @@ internal sealed class OperatorService : IOperatorService
             CapacityPerShift = capacity?.CapacityPerShift ?? 0,
             GoodQuantity = model.GoodQuantity,
             ScrapQuantity = model.ScrapQuantity,
+            PersonnelId = person.Id,
             OperatorId = actor.UserId!.Value,
-            OperatorName = actor.DisplayName,
+            OperatorName = person.FullName,
             CreatedAtUtc = _clock.UtcNow
         };
         db.ProductionRecords.Add(record);
         await db.SaveChangesAsync();
 
         await CompletedAsync(actor, AuditAction.ShiftClosed, "ProductionRecord", record.Id,
-            new { Machine = machine.Name, Product = start.Product.Code, Net = record.GoodQuantity, Scrap = record.ScrapQuantity, Unit = record.Unit, Shift = shift.Name, Date = date });
+            new { Machine = machine.Name, Operator = person.FullName, Product = start.Product.Code, Net = record.GoodQuantity, Scrap = record.ScrapQuantity, Unit = record.Unit, Shift = shift.Name, Date = date });
         return OperationResult.Ok();
     }
 
@@ -310,15 +327,15 @@ internal sealed class OperatorService : IOperatorService
 
         return kind switch
         {
-            HistoryKind.Start => new RecordEditModel { Kind = kind, Id = id, ProductId = target.Start!.ProductId, Note = target.Start.Note },
+            HistoryKind.Start => new RecordEditModel { Kind = kind, Id = id, PersonnelId = target.Start!.PersonnelId ?? 0, ProductId = target.Start.ProductId, Note = target.Start.Note },
             HistoryKind.Downtime => new RecordEditModel
             {
-                Kind = kind, Id = id, ReasonId = target.Downtime!.ReasonId, Note = target.Downtime.Note,
+                Kind = kind, Id = id, PersonnelId = target.Downtime!.PersonnelId ?? 0, ReasonId = target.Downtime.ReasonId, Note = target.Downtime.Note,
                 DowntimeEnded = !target.Downtime.IsOpen, Cause = target.Downtime.Cause, Resolution = target.Downtime.Resolution
             },
             _ => new RecordEditModel
             {
-                Kind = kind, Id = id, GoodQuantity = target.Closing!.GoodQuantity, ScrapQuantity = target.Closing.ScrapQuantity
+                Kind = kind, Id = id, PersonnelId = target.Closing!.PersonnelId ?? 0, GoodQuantity = target.Closing.GoodQuantity, ScrapQuantity = target.Closing.ScrapQuantity
             }
         };
     }
@@ -342,6 +359,15 @@ internal sealed class OperatorService : IOperatorService
             return OperationResult.Fail("Sadece içinde bulunduğunuz vardiyanın kayıtlarını düzeltebilirsiniz.");
         }
 
+        // Yanlış seçilen personel de düzeltilebilir. Pasife alınmış personel, zaten kayıttaki kişiyse kalabilir.
+        Personnel? person = null;
+        var currentPersonId = target.Start?.PersonnelId ?? target.Downtime?.PersonnelId ?? target.Closing?.PersonnelId ?? 0;
+        if (model.PersonnelId != 0 && model.PersonnelId != currentPersonId)
+        {
+            person = await db.Personnel.FirstOrDefaultAsync(p => p.Id == model.PersonnelId && p.IsActive);
+            if (person is null) return OperationResult.Fail("Seçilen operatör listede yok.");
+        }
+
         object before, after;
         switch (model.Kind)
         {
@@ -351,7 +377,8 @@ internal sealed class OperatorService : IOperatorService
                 var product = await db.Products.FirstOrDefaultAsync(p => p.Id == model.ProductId && p.IsActive);
                 if (product is null || product.LineId != target.Machine.LineId) return OperationResult.Fail("Seçilen ürün bu hatta üretilmiyor.");
 
-                before = new { start.ProductId, start.Note };
+                before = new { start.OperatorName, start.ProductId, start.Note };
+                if (person is not null) (start.PersonnelId, start.OperatorName) = (person.Id, person.FullName);
                 start.ProductId = product.Id;
                 start.Note = Clean(model.Note);
 
@@ -366,7 +393,7 @@ internal sealed class OperatorService : IOperatorService
                     closing.Unit = capacity?.Unit ?? DefaultUnit(target.Machine.Type);
                 }
 
-                after = new { start.ProductId, start.Note };
+                after = new { start.OperatorName, start.ProductId, start.Note };
                 break;
             }
             case HistoryKind.Downtime:
@@ -378,7 +405,8 @@ internal sealed class OperatorService : IOperatorService
                     return OperationResult.Fail("Bitmiş duruşta arıza sebebi ve çözüm boş bırakılamaz.");
                 }
 
-                before = new { downtime.ReasonId, downtime.Note, downtime.Cause, downtime.Resolution };
+                before = new { downtime.OperatorName, downtime.ReasonId, downtime.Note, downtime.Cause, downtime.Resolution };
+                if (person is not null) (downtime.PersonnelId, downtime.OperatorName) = (person.Id, person.FullName);
                 downtime.ReasonId = model.ReasonId;
                 downtime.Note = Clean(model.Note);
                 if (!downtime.IsOpen)
@@ -387,7 +415,7 @@ internal sealed class OperatorService : IOperatorService
                     downtime.Resolution = model.Resolution!.Trim();
                 }
 
-                after = new { downtime.ReasonId, downtime.Note, downtime.Cause, downtime.Resolution };
+                after = new { downtime.OperatorName, downtime.ReasonId, downtime.Note, downtime.Cause, downtime.Resolution };
                 break;
             }
             default:
@@ -396,10 +424,11 @@ internal sealed class OperatorService : IOperatorService
                 if (model.GoodQuantity < 0 || model.ScrapQuantity < 0) return OperationResult.Fail("Miktarlar negatif olamaz.");
                 if (model.GoodQuantity > 10_000_000 || model.ScrapQuantity > 10_000_000) return OperationResult.Fail("Miktar çok büyük.");
 
-                before = new { Net = closing.GoodQuantity, Scrap = closing.ScrapQuantity };
+                before = new { closing.OperatorName, Net = closing.GoodQuantity, Scrap = closing.ScrapQuantity };
+                if (person is not null) (closing.PersonnelId, closing.OperatorName) = (person.Id, person.FullName);
                 closing.GoodQuantity = model.GoodQuantity;
                 closing.ScrapQuantity = model.ScrapQuantity;
-                after = new { Net = closing.GoodQuantity, Scrap = closing.ScrapQuantity };
+                after = new { closing.OperatorName, Net = closing.GoodQuantity, Scrap = closing.ScrapQuantity };
                 break;
             }
         }
@@ -493,6 +522,7 @@ internal sealed class OperatorService : IOperatorService
         var text = $"{minutes} dk";
         if (d.Cause is not null) text += $" · Sebep: {d.Cause}";
         if (d.Resolution is not null) text += $" · Çözüm: {d.Resolution}";
+        if (d.EndedByName is not null && d.EndedByName != d.OperatorName) text += $" · Bitiren: {d.EndedByName}";
         return text;
     }
 
@@ -552,6 +582,20 @@ internal sealed class OperatorService : IOperatorService
 
     private async Task<bool> InScopeAsync(Machine machine) =>
         (await _access.GetCurrentAsync()).CanSeeMachine(machine.Id, machine.LineId);
+
+    /// <summary>Vardiya ve personel seçimini sunucuda doğrular; ekran atlansa da seçimsiz kayıt yazılamaz.</summary>
+    private static async Task<(Personnel? Person, string? Error)> CheckChoiceAsync(MesDbContext db, Shift current, OperatorActionModel model)
+    {
+        if (model.ShiftId == 0) return (null, "Vardiya seçin.");
+        if (model.PersonnelId == 0) return (null, "Operatör seçin.");
+        if (model.ShiftId != current.Id)
+        {
+            return (null, $"Şu an {current.Name} vardiyası çalışıyor ({current.Start:HH\\:mm}–{current.End:HH\\:mm}). Bu vardiyayı seçin.");
+        }
+
+        var person = await db.Personnel.AsNoTracking().FirstOrDefaultAsync(p => p.Id == model.PersonnelId && p.IsActive);
+        return person is null ? (null, "Seçilen operatör listede yok.") : (person, null);
+    }
 
     private async Task<(Shift Shift, DateOnly ProductionDate)?> GetCurrentShiftAsync(MesDbContext db)
     {

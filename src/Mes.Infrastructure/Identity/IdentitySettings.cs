@@ -19,6 +19,9 @@ public static class IdentitySettings
         options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(10);
         options.Lockout.AllowedForNewUsers = true;
 
-        options.User.RequireUniqueEmail = true;
+        // Girişte kullanıcı adı kullanılır (ör. AMakine1); e-posta isteğe bağlı iletişim bilgisidir.
+        // '@' yasak: kullanıcı adı ile e-posta karışmasın. Büyük/küçük harf fark etmez.
+        options.User.AllowedUserNameCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._";
+        options.User.RequireUniqueEmail = false;
     }
 }

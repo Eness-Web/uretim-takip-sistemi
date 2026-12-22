@@ -157,7 +157,13 @@
     private DowntimeStartModel downModel = new();
     private ClosingModel closeModel = new();
     private DowntimeEndModel endModel = new();
+    // Vardiya ve personel her işlemden önce yeniden seçilir (sayfa değişince ve kayıttan sonra sıfırlanır).
+    private int shiftId;
+    private int personnelId;
+    private int? good;
+    private int? scrap;
     private RecordEditModel? editModel;
+    private int editPersonId;
     private HistoryEntry? pendingDelete;
     private bool saving;
     private string historyTab = "end";
@@ -190,9 +196,27 @@
         panel = MachineQuery is { } id ? await Ops.GetPanelAsync(id) : null;
         history = panel is null ? [] : await Ops.GetHistoryAsync(panel.MachineId);
         endModel = new();
+        ResetChoice();
         editModel = null;
         pendingDelete = null;
         loading = false;
+    }
+
+    private void ResetChoice()
+    {
+        shiftId = 0;
+        personnelId = 0;
+        good = null;
+        scrap = null;
+    }
+
+    private bool ChoiceMissing => shiftId == 0 || personnelId == 0;
+
+    private T WithChoice<T>(T model) where T : OperatorActionModel
+    {
+        model.ShiftId = shiftId;
+        model.PersonnelId = personnelId;
+        return model;
     }
 
     private int MachineCount => tree.Sum(l => l.Machines.Count);
@@ -215,7 +239,11 @@
         {
             var result = await action();
             toast.Show(result.Succeeded ? ok : string.Join(" ", result.Errors), !result.Succeeded);
-            if (result.Succeeded) await ReloadAsync();
+            if (result.Succeeded)
+            {
+                ResetChoice();
+                await ReloadAsync();
+            }
         }
         finally
         {
@@ -234,7 +262,7 @@
         startModel.MachineId = panel!.MachineId;
         return RunAsync(async () =>
         {
-            var r = await Ops.StartMachineAsync(startModel);
+            var r = await Ops.StartMachineAsync(WithChoice(startModel));
             if (r.Succeeded) startModel = new();
             return r;
         }, "Başlangıç kaydedildi!");
@@ -251,7 +279,7 @@
         downModel.MachineId = panel!.MachineId;
         return RunAsync(async () =>
         {
-            var r = await Ops.StartDowntimeAsync(downModel);
+            var r = await Ops.StartDowntimeAsync(WithChoice(downModel));
             if (r.Succeeded) downModel = new();
             return r;
         }, "Duruş başlangıcı kaydedildi");
@@ -269,7 +297,7 @@
         var minutes = Math.Round((Clock.LocalNow - open.StartedAtLocal).TotalMinutes);
         return RunAsync(async () =>
         {
-            var r = await Ops.EndDowntimeAsync(endModel);
+            var r = await Ops.EndDowntimeAsync(WithChoice(endModel));
             if (r.Succeeded) endModel = new();
             return r;
         }, $"Duruş bitti! Süre: {minutes} dakika");
@@ -277,10 +305,18 @@
 
     private Task CloseAsync()
     {
+        if (good is null)
+        {
+            toast.Show("Net üretimi yazınız", isError: true);
+            return Task.CompletedTask;
+        }
+
         closeModel.MachineId = panel!.MachineId;
+        closeModel.GoodQuantity = good.Value;
+        closeModel.ScrapQuantity = scrap ?? 0;
         return RunAsync(async () =>
         {
-            var r = await Ops.CloseShiftAsync(closeModel);
+            var r = await Ops.CloseShiftAsync(WithChoice(closeModel));
             if (r.Succeeded) closeModel = new();
             return r;
         }, "Kapanış kaydedildi!");
@@ -290,6 +326,7 @@
     {
         pendingDelete = null;
         editModel = await Ops.GetEditAsync(kind, id);
+        editPersonId = editModel?.PersonnelId ?? 0;
         if (editModel is null) toast.Show("Bu kaydı düzeltme yetkiniz yok.", isError: true);
     }
 
@@ -401,6 +438,7 @@
             }
             else
             {
+                @ChoicePicker
                 <div class="@Card space-y-4">
                     <div>
                         <p class="block text-sm font-bold text-gray-700 mb-2">Ürün <span class="text-red-500">*</span></p>
@@ -424,7 +462,7 @@
                     </div>
                 </div>
 
-                <button @onclick="StartAsync" disabled="@saving" class="w-full h-16 bg-green-600 hover:bg-green-700 text-white font-black text-xl rounded-lg transition-all shadow-lg disabled:opacity-60">
+                <button @onclick="StartAsync" disabled="@(saving || ChoiceMissing)" class="w-full h-16 bg-green-600 hover:bg-green-700 text-white font-black text-xl rounded-lg transition-all shadow-lg disabled:opacity-60">
                     @(saving ? "Kaydediliyor..." : "BAŞLAT")
                 </button>
             }
@@ -480,6 +518,7 @@
                             <p class="font-bold text-red-600 text-2xl">@active.StartedAtLocal.ToString("HH:mm:ss")</p>
                         </div>
                     </div>
+                    @ChoicePicker
                     <div>
                         <label for="cause" class="block text-sm font-bold text-gray-700 mb-2">Arıza Sebebi <span class="text-red-500">*</span></label>
                         <textarea id="cause" @bind="endModel.Cause" maxlength="500" placeholder="Arızaya ne sebep oldu?"
@@ -490,7 +529,7 @@
                         <textarea id="solution" @bind="endModel.Resolution" maxlength="500" placeholder="Sorunu nasıl çözdünüz?"
                                   class="w-full border-2 border-gray-300 rounded-lg p-3 text-base focus:border-red-500 outline-none min-h-[100px]"></textarea>
                     </div>
-                    <button @onclick="() => EndDowntimeAsync(active)" disabled="@saving" class="w-full h-14 bg-red-600 hover:bg-red-700 text-white font-black text-lg rounded-lg transition-all disabled:opacity-60">
+                    <button @onclick="() => EndDowntimeAsync(active)" disabled="@(saving || ChoiceMissing)" class="w-full h-14 bg-red-600 hover:bg-red-700 text-white font-black text-lg rounded-lg transition-all disabled:opacity-60">
                         @(saving ? "Kaydediliyor..." : "BİTİŞ SAATİNİ KAYDET")
                     </button>
                 </div>
@@ -501,6 +540,7 @@
             }
             else
             {
+                @ChoicePicker
                 <div class="@Card space-y-4">
                     <div>
                         <label for="reason" class="block text-sm font-bold text-gray-700 mb-2">Durma Nedeni <span class="text-red-500">*</span></label>
@@ -517,7 +557,7 @@
                         <textarea id="down-note" @bind="downModel.Note" maxlength="500" placeholder="Varsa not ekleyiniz"
                                   class="w-full border-2 border-gray-300 rounded-lg p-3 text-base focus:border-red-500 outline-none min-h-[80px]"></textarea>
                     </div>
-                    <button @onclick="StartDowntimeAsync" disabled="@saving" class="w-full h-14 bg-red-600 hover:bg-red-700 text-white font-black text-lg rounded-lg transition-all disabled:opacity-60">
+                    <button @onclick="StartDowntimeAsync" disabled="@(saving || ChoiceMissing)" class="w-full h-14 bg-red-600 hover:bg-red-700 text-white font-black text-lg rounded-lg transition-all disabled:opacity-60">
                         @(saving ? "Kaydediliyor..." : "BAŞLANGIÇ SAATİNİ KAYDET")
                     </button>
                 </div>
@@ -563,7 +603,7 @@
                 <div class="bg-orange-50 border-2 border-orange-400 rounded-lg p-5 flex items-center justify-between">
                     <div>
                         <p class="font-black text-orange-700">✓ Bu vardiya kapatıldı</p>
-                        <p class="text-orange-600 text-sm mt-1">@closing.CreatedAtLocal.ToString("HH:mm") · @closing.OperatorName · Net @Tw.Kg(closing.Good) · Fire @Tw.Kg(closing.Scrap) @unit</p>
+                        <p class="text-orange-600 text-sm mt-1">@closing.CreatedAtLocal.ToString("HH:mm") · @closing.OperatorName · Net @Tw.Kg(closing.Good) · Fire @Tw.Kg(closing.Scrap) @unit · Verim @ProductionLabels.Pct(panel.Efficiency)</p>
                     </div>
                     @if (closing.CanEdit)
                     {
@@ -579,18 +619,20 @@
             }
             else
             {
+                @ChoicePicker
                 <div class="@Card space-y-4">
                     <div>
                         <label for="good" class="block text-sm font-bold text-gray-700 mb-2">Net Üretim <span class="text-gray-400 font-normal">(@unit)</span></label>
-                        <input id="good" type="number" min="0" @bind="closeModel.GoodQuantity" placeholder="0"
+                        <input id="good" type="number" min="0" @bind="good" @bind:event="oninput" placeholder="0"
                                class="w-full border-2 border-gray-300 rounded-lg p-3 text-2xl font-bold focus:border-orange-500 outline-none" />
                     </div>
+                    @LivePercent
                     <div>
                         <label for="scrap" class="block text-sm font-bold text-gray-700 mb-2">Fire <span class="text-gray-400 font-normal">(@unit)</span></label>
-                        <input id="scrap" type="number" min="0" @bind="closeModel.ScrapQuantity" placeholder="0"
+                        <input id="scrap" type="number" min="0" @bind="scrap" placeholder="0"
                                class="w-full border-2 border-gray-300 rounded-lg p-3 text-2xl font-bold focus:border-red-500 outline-none" />
                     </div>
-                    <button @onclick="CloseAsync" disabled="@saving" class="w-full h-14 bg-orange-500 hover:bg-orange-600 text-white font-black text-lg rounded-lg transition-all disabled:opacity-60">
+                    <button @onclick="CloseAsync" disabled="@(saving || ChoiceMissing)" class="w-full h-14 bg-orange-500 hover:bg-orange-600 text-white font-black text-lg rounded-lg transition-all disabled:opacity-60">
                         @(saving ? "Kaydediliyor..." : "✓ KAPANIŞI KAYDET")
                     </button>
                 </div>
@@ -621,6 +663,71 @@
         </div>
     };
 
+    /// <summary>Her işlemin başındaki zorunlu seçim: vardiya + operatör.</summary>
+    private RenderFragment ChoicePicker => __builder =>
+    {
+        <div class="@Card space-y-4">
+            <div>
+                <p class="block text-sm font-bold text-gray-700 mb-2">Vardiya <span class="text-red-500">*</span></p>
+                <div class="grid grid-cols-3 gap-3">
+                    @foreach (var s in panel!.Shifts)
+                    {
+                        <button type="button" @onclick="() => shiftId = s.Id" aria-pressed="@(shiftId == s.Id ? "true" : "false")"
+                                class="py-4 rounded-xl font-black text-lg border-2 transition-all @(shiftId == s.Id ? "bg-blue-600 border-blue-600 text-white shadow-lg" : "bg-white border-gray-300 text-gray-700")">
+                            @s.Name
+                            <span class="block text-xs font-semibold mt-1 @(shiftId == s.Id ? "text-white/80" : "text-gray-500")">
+                                @s.Start.ToString("HH:mm")–@s.End.ToString("HH:mm")@(s.Id == panel.Shift.Id ? " · şu an" : "")
+                            </span>
+                        </button>
+                    }
+                </div>
+            </div>
+            <div>
+                <label for="person" class="block text-sm font-bold text-gray-700 mb-2">Operatör <span class="text-red-500">*</span></label>
+                <select id="person" @bind="personnelId" class="@Select">
+                    <option value="0">— Operatör seçiniz —</option>
+                    @foreach (var p in panel.Personnel)
+                    {
+                        <option value="@p.Id">@p.Name</option>
+                    }
+                </select>
+                @if (panel.Personnel.Count == 0)
+                {
+                    <p class="text-sm text-red-500 mt-1">Personel listesi boş. Yönetim Merkezi → Personel'den eklenmeli.</p>
+                }
+            </div>
+            @if (ChoiceMissing)
+            {
+                <p class="text-sm font-bold text-orange-600">Devam etmek için vardiya ve operatör seçin.</p>
+            }
+        </div>
+    };
+
+    /// <summary>Net üretim yazılırken vardiya kapasitesine göre canlı yüzde.</summary>
+    private RenderFragment LivePercent => __builder =>
+    {
+        var unit = ProductionLabels.Unit(panel!.Unit);
+        if (panel.CapacityPerShift is { } capacity && capacity > 0)
+        {
+            var ratio = MachineEfficiency.FromClosing(capacity, good ?? 0);
+            <div class="bg-gray-900 text-white rounded-lg shadow p-6 flex items-center justify-between" aria-live="polite">
+                <div>
+                    <p class="text-sm text-gray-400 uppercase">Verim</p>
+                    <p class="text-sm text-gray-400 mt-1">Vardiya kapasitesi: @Tw.Kg(capacity) @unit</p>
+                    @if (good > capacity)
+                    {
+                        <p class="text-sm font-bold text-orange-400 mt-1">Kapasitenin üstünde — sayıyı kontrol edin.</p>
+                    }
+                </div>
+                <p id="live-percent" class="text-5xl font-black @(good is null ? "text-gray-400" : Tw.EffText(ratio))">@(good is null ? "%—" : ProductionLabels.Pct(ratio))</p>
+            </div>
+        }
+        else
+        {
+            <p class="text-sm text-gray-500">Bu ürün için kapasite girilmemiş; yüzde hesaplanamıyor.</p>
+        }
+    };
+
     private RenderFragment EditPanel => __builder =>
     {
         if (editModel is { } e)
@@ -629,6 +736,13 @@
                 <div class="flex items-center justify-between">
                     <h3 class="text-lg font-black text-gray-800">KAYDI DÜZELT · @KindName(e.Kind)</h3>
                     <button @onclick="() => editModel = null" class="text-sm font-bold text-gray-500 hover:text-gray-800">Kapat</button>
+                </div>
+                <div>
+                    <label for="edit-person" class="block text-sm font-bold text-gray-700 mb-2">Operatör</label>
+                    <select id="edit-person" @bind="e.PersonnelId" class="@Select">
+                        <option value="@editPersonId">Değiştirme</option>
+                        @foreach (var p in panel!.Personnel.Where(p => p.Id != editPersonId)) { <option value="@p.Id">@p.Name</option> }
+                    </select>
                 </div>
                 @if (e.Kind == HistoryKind.Start)
                 {

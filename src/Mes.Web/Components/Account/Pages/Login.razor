@@ -30,9 +30,9 @@
         <DataAnnotationsValidator />
 
         <div>
-            <label for="email" class="block text-sm font-bold text-slate-300 mb-2">Email</label>
-            <InputText id="email" @bind-Value="Input.Email" type="email" autocomplete="username" placeholder="ornek@example.com" class="@input" />
-            <ValidationMessage For="() => Input.Email" class="mt-1 text-sm text-red-400" />
+            <label for="username" class="block text-sm font-bold text-slate-300 mb-2">Kullanıcı Adı</label>
+            <InputText id="username" @bind-Value="Input.UserName" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Kullanıcı adınız" class="@input" />
+            <ValidationMessage For="() => Input.UserName" class="mt-1 text-sm text-red-400" />
         </div>
 
         <div>
@@ -67,7 +67,7 @@
 
     private async Task LoginAsync()
     {
-        var result = await Account.LoginAsync(Input.Email, Input.Password, Client);
+        var result = await Account.LoginAsync(Input.UserName, Input.Password, Client);
         HandleResult(result);
     }
 
@@ -87,7 +87,7 @@
         errorMessage = result switch
         {
             LoginResult.IpBlocked => "Bu ağdan çok fazla hatalı giriş denemesi yapıldı. Lütfen daha sonra tekrar deneyin.",
-            _ => "Email veya şifre hatalı ya da hesap geçici olarak kilitli."
+            _ => "Kullanıcı adı veya şifre hatalı ya da hesap geçici olarak kilitli."
         };
     }
 

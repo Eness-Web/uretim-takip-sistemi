@@ -9,17 +9,17 @@ public sealed record BlockedIpItem(
     public bool IsPermanent => ExpiresAtUtc is null;
 }
 
-public sealed record LockedAccountItem(Guid UserId, string FullName, string Email, DateTime LockedUntilUtc);
+public sealed record LockedAccountItem(Guid UserId, string FullName, string UserName, DateTime LockedUntilUtc);
 
 public sealed record LoginAttemptItem(
-    long Id, DateTime AttemptedAtUtc, string Email, string IpAddress, bool Succeeded, LoginFailureReason? FailureReason);
+    long Id, DateTime AttemptedAtUtc, string UserName, string IpAddress, bool Succeeded, LoginFailureReason? FailureReason);
 
 public sealed record ActiveSessionItem(
-    Guid Id, Guid UserId, string FullName, string Email, DateTime CreatedAtUtc, DateTime LastActivityAtUtc,
+    Guid Id, Guid UserId, string FullName, string UserName, DateTime CreatedAtUtc, DateTime LastActivityAtUtc,
     string IpAddress, string? UserAgent, bool IdleTimeoutExempt);
 
 public sealed record SecurityEventItem(
-    long Id, DateTime OccurredAtUtc, SecurityEventType Type, string? IpAddress, string? Email, string? Details);
+    long Id, DateTime OccurredAtUtc, SecurityEventType Type, string? IpAddress, string? UserName, string? Details);
 
 /// <summary>
 /// Yöneticinin Güvenlik sayfası: IP engelleri, kilitli hesaplar, giriş denemeleri, güvenlik olayları.

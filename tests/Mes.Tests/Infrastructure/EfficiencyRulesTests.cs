@@ -92,7 +92,7 @@ public class EfficiencyRulesTests
     {
         var service = _bed.Operator();
         await StartAsync(_bed.MachineId, _bed.ProductId);
-        await service.StartDowntimeAsync(new DowntimeStartModel { MachineId = _bed.MachineId, ReasonId = _bed.ReasonId });
+        await service.StartDowntimeAsync(new DowntimeStartModel { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, MachineId = _bed.MachineId, ReasonId = _bed.ReasonId });
         _bed.Clock.LocalNowValue = ProductionTestBed.Now.AddMinutes(30);
 
         using var db = _bed.Db.CreateDbContext();
@@ -117,27 +117,27 @@ public class EfficiencyRulesTests
         await StartAsync(_bed.MachineId, _bed.ProductId);
         Assert.Equal((1, MachineState.Running), (notified, await StateAsync()));
 
-        await service.StartDowntimeAsync(new DowntimeStartModel { MachineId = _bed.MachineId, ReasonId = _bed.ReasonId });
+        await service.StartDowntimeAsync(new DowntimeStartModel { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, MachineId = _bed.MachineId, ReasonId = _bed.ReasonId });
         Assert.Equal((2, MachineState.Down), (notified, await StateAsync()));
 
         var open = (await service.GetPanelAsync(_bed.MachineId))!.OpenDowntime!;
-        await service.EndDowntimeAsync(new DowntimeEndModel { DowntimeId = open.Id, Cause = "Sensör", Resolution = "Temizlendi" });
+        await service.EndDowntimeAsync(new DowntimeEndModel { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, DowntimeId = open.Id, Cause = "Sensör", Resolution = "Temizlendi" });
         Assert.Equal((3, MachineState.Running), (notified, await StateAsync()));
 
-        await service.CloseShiftAsync(new ClosingModel { MachineId = _bed.MachineId, GoodQuantity = 100 });
+        await service.CloseShiftAsync(new ClosingModel { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, MachineId = _bed.MachineId, GoodQuantity = 100 });
         Assert.Equal((4, MachineState.Closed), (notified, await StateAsync()));
 
-        Assert.False((await service.StartMachineAsync(new MachineStartModel { MachineId = _bed.MachineId, ProductId = _bed.ProductId })).Succeeded);
+        Assert.False((await service.StartMachineAsync(new MachineStartModel { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, MachineId = _bed.MachineId, ProductId = _bed.ProductId })).Succeeded);
         Assert.Equal(4, notified); // reddedilen işlem haber vermez
     }
 
     private async Task StartAsync(int machineId, int productId) =>
-        Assert.True((await _bed.Operator().StartMachineAsync(new MachineStartModel { MachineId = machineId, ProductId = productId })).Succeeded);
+        Assert.True((await _bed.Operator().StartMachineAsync(new MachineStartModel { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, MachineId = machineId, ProductId = productId })).Succeeded);
 
     private async Task RunAsync(int machineId, int productId, int good)
     {
         await StartAsync(machineId, productId);
-        Assert.True((await _bed.Operator().CloseShiftAsync(new ClosingModel { MachineId = machineId, GoodQuantity = good })).Succeeded);
+        Assert.True((await _bed.Operator().CloseShiftAsync(new ClosingModel { ShiftId = _bed.ShiftId, PersonnelId = _bed.PersonnelId, MachineId = machineId, GoodQuantity = good })).Succeeded);
     }
 
     private async Task<LineDashboard> LineAsync() =>

@@ -190,6 +190,10 @@ namespace Mes.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("EndedAtUtc")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<string>("EndedByName")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
                     b.Property<bool>("IsCancelled")
                         .HasColumnType("tinyint(1)");
 
@@ -207,6 +211,9 @@ namespace Mes.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("varchar(256)");
+
+                    b.Property<int?>("PersonnelId")
+                        .HasColumnType("int");
 
                     b.Property<DateOnly>("ProductionDate")
                         .HasColumnType("date");
@@ -227,6 +234,8 @@ namespace Mes.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("EndedAtUtc");
+
+                    b.HasIndex("PersonnelId");
 
                     b.HasIndex("ReasonId");
 
@@ -332,6 +341,9 @@ namespace Mes.Infrastructure.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("varchar(256)");
 
+                    b.Property<int?>("PersonnelId")
+                        .HasColumnType("int");
+
                     b.Property<int>("ProductId")
                         .HasColumnType("int");
 
@@ -345,6 +357,8 @@ namespace Mes.Infrastructure.Persistence.Migrations
                         .HasColumnType("datetime(6)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PersonnelId");
 
                     b.HasIndex("ProductId");
 
@@ -381,6 +395,30 @@ namespace Mes.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("MonthlyTargets", (string)null);
+                });
+
+            modelBuilder.Entity("Mes.Domain.Production.Personnel", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FullName")
+                        .IsUnique();
+
+                    b.ToTable("Personnel", (string)null);
                 });
 
             modelBuilder.Entity("Mes.Domain.Production.Product", b =>
@@ -535,6 +573,9 @@ namespace Mes.Infrastructure.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("varchar(256)");
 
+                    b.Property<int?>("PersonnelId")
+                        .HasColumnType("int");
+
                     b.Property<int>("ProductId")
                         .HasColumnType("int");
 
@@ -553,6 +594,8 @@ namespace Mes.Infrastructure.Persistence.Migrations
                         .HasColumnType("varchar(10)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PersonnelId");
 
                     b.HasIndex("ProductId");
 
@@ -1153,6 +1196,11 @@ namespace Mes.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Mes.Domain.Production.Personnel", null)
+                        .WithMany()
+                        .HasForeignKey("PersonnelId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Mes.Domain.Production.DowntimeReason", "Reason")
                         .WithMany()
                         .HasForeignKey("ReasonId")
@@ -1207,6 +1255,11 @@ namespace Mes.Infrastructure.Persistence.Migrations
                         .HasForeignKey("MachineId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Mes.Domain.Production.Personnel", null)
+                        .WithMany()
+                        .HasForeignKey("PersonnelId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Mes.Domain.Production.Product", "Product")
                         .WithMany()
@@ -1271,6 +1324,11 @@ namespace Mes.Infrastructure.Persistence.Migrations
                         .HasForeignKey("MachineId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Mes.Domain.Production.Personnel", null)
+                        .WithMany()
+                        .HasForeignKey("PersonnelId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Mes.Domain.Production.Product", "Product")
                         .WithMany()

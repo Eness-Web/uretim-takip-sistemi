@@ -65,6 +65,12 @@ internal sealed class ProductionSeeder
                 new Shift { Name = "Gece", Start = new TimeOnly(0, 0), End = new TimeOnly(8, 0), SortOrder = 3 });
         }
 
+        // Operatör ekranında seçilecek örnek personel; gerçek liste Yönetim Merkezi → Personel'den girilir.
+        if (!await _db.Personnel.AnyAsync())
+        {
+            _db.Personnel.AddRange(Enumerable.Range(1, 6).Select(i => new Personnel { FullName = $"Operatör {i}" }));
+        }
+
         if (!await _db.DowntimeReasons.AnyAsync())
         {
             _db.DowntimeReasons.AddRange(

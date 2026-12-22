@@ -22,7 +22,7 @@
 @if (resetTarget is not null)
 {
     <section class="card reset-panel">
-        <h2>Şifre değiştir: @resetTarget.FullName <span class="muted small">(@resetTarget.Email)</span></h2>
+        <h2>Şifre değiştir: @resetTarget.FullName <span class="muted small">(@resetTarget.UserName)</span></h2>
         <p class="muted">En az 10 karakter; büyük harf, küçük harf ve rakam içermeli. "Güçlü şifre öner" kurallara uyan rastgele bir şifre yazar.</p>
         <div class="inline-form">
             <input type="@(showPassword ? "text" : "password")" @bind="newPassword" @bind:event="oninput" placeholder="Yeni şifre" autocomplete="new-password" aria-label="Yeni şifre" />
@@ -38,7 +38,7 @@
     </section>
 }
 
-<input class="search" placeholder="İsim veya e-posta ara…" @bind="search" @bind:event="oninput" />
+<input class="search" placeholder="İsim veya kullanıcı adı ara…" @bind="search" @bind:event="oninput" />
 
 @if (users is null)
 {
@@ -51,7 +51,7 @@ else
             <thead>
                 <tr>
                     <th>Ad Soyad</th>
-                    <th>E-posta</th>
+                    <th>Kullanıcı adı</th>
                     <th>Roller</th>
                     <th>Durum</th>
                     <th class="col-actions">İşlemler</th>
@@ -62,7 +62,7 @@ else
                 {
                     <tr class="@(user.IsActive ? null : "row-inactive")">
                         <td>@user.FullName</td>
-                        <td>@user.Email</td>
+                        <td>@user.UserName</td>
                         <td>
                             @foreach (var role in user.Roles)
                             {
@@ -133,7 +133,7 @@ else
     private IEnumerable<UserListItem> Filtered => string.IsNullOrWhiteSpace(search)
         ? users!
         : users!.Where(u => u.FullName.Contains(search, StringComparison.CurrentCultureIgnoreCase)
-                         || u.Email.Contains(search, StringComparison.CurrentCultureIgnoreCase));
+                         || u.UserName.Contains(search, StringComparison.CurrentCultureIgnoreCase));
 
     protected override async Task OnInitializedAsync()
     {

@@ -10,10 +10,10 @@ public class LoginAttempt
 
     public DateTime AttemptedAtUtc { get; set; }
 
-    /// <summary>Girilen e-posta (kullanıcı olmasa bile, saldırı izini görmek için).</summary>
+    /// <summary>Girişte yazılan ad (kullanıcı olmasa bile, saldırı izini görmek için). 2026-12-22 öncesi kayıtlarda e-postadır.</summary>
     public string Email { get; set; } = string.Empty;
 
-    /// <summary>E-posta bir kullanıcıya aitse onun kimliği.</summary>
+    /// <summary>Yazılan ad bir kullanıcıya aitse onun kimliği.</summary>
     public Guid? UserId { get; set; }
 
     public string IpAddress { get; set; } = string.Empty;

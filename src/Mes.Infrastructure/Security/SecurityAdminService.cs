@@ -52,10 +52,10 @@ internal sealed class SecurityAdminService : ISecurityAdminService
         await using var db = await _dbFactory.CreateDbContextAsync();
         var users = await db.Users.AsNoTracking()
             .Where(u => u.LockoutEnd != null && u.LockoutEnd > now)
-            .Select(u => new { u.Id, u.FullName, u.Email, u.LockoutEnd })
+            .Select(u => new { u.Id, u.FullName, u.UserName, u.LockoutEnd })
             .ToListAsync();
         return users.OrderBy(u => u.LockoutEnd)
-            .Select(u => new LockedAccountItem(u.Id, u.FullName, u.Email ?? "", u.LockoutEnd!.Value.UtcDateTime))
+            .Select(u => new LockedAccountItem(u.Id, u.FullName, u.UserName ?? "", u.LockoutEnd!.Value.UtcDateTime))
             .ToList();
     }
 
@@ -153,7 +153,7 @@ internal sealed class SecurityAdminService : ISecurityAdminService
         user.ConcurrencyStamp = Guid.NewGuid().ToString(); // UserManager'ın yaptığı gibi: eşzamanlı düzenleme algılansın
         db.SecurityEvents.Add(new SecurityEvent
         {
-            OccurredAtUtc = Now, Type = SecurityEventType.AccountUnlocked, Email = user.Email, UserId = user.Id,
+            OccurredAtUtc = Now, Type = SecurityEventType.AccountUnlocked, Email = user.UserName, UserId = user.Id,
             Details = $"Kilit açıldı ({actor.UserName})"
         });
         await db.SaveChangesAsync();
@@ -172,10 +172,10 @@ internal sealed class SecurityAdminService : ISecurityAdminService
         return await db.UserSessions.AsNoTracking()
             .Where(s => s.EndedAtUtc == null && s.LastSeenAtUtc >= seenSince &&
                         (s.IdleTimeoutExempt || s.LastActivityAtUtc >= idleSince))
-            .Join(db.Users, s => s.UserId, u => u.Id, (s, u) => new { s, u.FullName, u.Email })
+            .Join(db.Users, s => s.UserId, u => u.Id, (s, u) => new { s, u.FullName, u.UserName })
             .OrderByDescending(x => x.s.LastActivityAtUtc)
             .Take(MaxTake)
-            .Select(x => new ActiveSessionItem(x.s.Id, x.s.UserId, x.FullName, x.Email ?? "", x.s.CreatedAtUtc,
+            .Select(x => new ActiveSessionItem(x.s.Id, x.s.UserId, x.FullName, x.UserName ?? "", x.s.CreatedAtUtc,
                 x.s.LastActivityAtUtc, x.s.IpAddress, x.s.UserAgent, x.s.IdleTimeoutExempt))
             .ToListAsync();
     }
@@ -190,19 +190,19 @@ internal sealed class SecurityAdminService : ISecurityAdminService
         var session = await db.UserSessions.FirstOrDefaultAsync(s => s.Id == sessionId);
         if (session is null || session.EndedAtUtc is not null) return OperationResult.Fail("Oturum bulunamadı veya zaten kapalı.");
 
-        var email = await db.Users.Where(u => u.Id == session.UserId).Select(u => u.Email).FirstOrDefaultAsync();
+        var userName = await db.Users.Where(u => u.Id == session.UserId).Select(u => u.UserName).FirstOrDefaultAsync();
         session.EndedAtUtc = now;
         session.EndReason = SessionEndReason.RevokedByAdmin;
         session.EndedBy = actor.UserName;
         db.SecurityEvents.Add(new SecurityEvent
         {
-            OccurredAtUtc = now, Type = SecurityEventType.SessionRevoked, IpAddress = session.IpAddress, Email = email,
+            OccurredAtUtc = now, Type = SecurityEventType.SessionRevoked, IpAddress = session.IpAddress, Email = userName,
             UserId = session.UserId, Details = $"Oturum sonlandırıldı ({actor.UserName})"
         });
         await db.SaveChangesAsync();
 
         await _audit.LogAsync(new AuditEntry(AuditAction.SessionEnded, "UserSession", session.Id.ToString(), actor.UserId, actor.UserName,
-            new { session.UserId, Email = email, session.IpAddress }));
+            new { session.UserId, UserName = userName, session.IpAddress }));
         return OperationResult.Ok();
     }
 }

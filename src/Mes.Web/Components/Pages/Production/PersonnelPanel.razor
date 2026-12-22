@@ -1,0 +1,87 @@
+@* Yönetim Merkezi → Personel: operatör ekranında seçilecek kişiler. Silme yok, pasife alma var. *@
+@inject IPersonnelService Service
+
+<div class="bg-[#0f172a] border border-slate-700 rounded-2xl p-6">
+    <div class="flex items-center gap-2 mb-4">
+        <NavIcon Name="users" Class="w-5 h-5 text-blue-400" />
+        <h3 class="font-black text-slate-200">Personel</h3>
+        <span class="text-xs text-slate-500">(operatör ekranında seçilen kişiler; giriş hesabı değildir)</span>
+    </div>
+
+    <EditForm Model="newPerson" OnSubmit="AddAsync" class="flex gap-2 mb-6">
+        <input @bind="newPerson.FullName" maxlength="100" placeholder="İsim Soyisim" aria-label="İsim Soyisim"
+               class="flex-1 bg-slate-800 border border-slate-600 text-white px-3 py-2.5 rounded-xl outline-none text-sm" />
+        <button type="submit" disabled="@busy" class="flex items-center gap-2 px-4 py-2 bg-blue-700 hover:bg-blue-600 rounded-xl text-sm font-bold transition-all disabled:opacity-50">
+            <NavIcon Name="plus" /> Ekle
+        </button>
+    </EditForm>
+
+    <div class="space-y-2">
+        @if (people.Count == 0)
+        {
+            <p class="text-center py-8 text-slate-600">Henüz personel eklenmedi</p>
+        }
+        @foreach (var p in people)
+        {
+            <div @key="p.Id" class="flex items-center justify-between rounded-xl p-4 border transition-all @(p.IsActive ? "bg-slate-800/50 border-slate-700" : "bg-slate-900/50 border-slate-800 opacity-50")">
+                @if (editing?.Id == p.Id)
+                {
+                    <input @bind="editing.FullName" maxlength="100" aria-label="Yeni ad" class="flex-1 bg-slate-700 border border-slate-600 text-white px-3 py-1.5 rounded-lg outline-none text-sm" />
+                    <button @onclick="() => SaveAsync(editing)" disabled="@busy" class="text-xs px-3 py-1 rounded-lg font-bold bg-green-900/50 hover:bg-green-800 text-green-400">Kaydet</button>
+                    <button @onclick="() => editing = null" class="text-xs px-3 py-1 rounded-lg font-bold bg-slate-700 hover:bg-slate-600 text-slate-300">Vazgeç</button>
+                }
+                else
+                {
+                    <p class="font-bold text-slate-200">@p.FullName</p>
+                    <div class="flex items-center gap-3">
+                        <button @onclick="() => editing = new() { Id = p.Id, FullName = p.FullName }" class="text-xs px-3 py-1 rounded-lg font-bold bg-slate-700 hover:bg-slate-600 text-slate-300">Düzenle</button>
+                        <button @onclick="() => ToggleAsync(p)" disabled="@busy" class="text-xs px-3 py-1 rounded-lg font-bold transition-all @(p.IsActive ? "bg-slate-700 hover:bg-slate-600 text-slate-300" : "bg-green-900/50 hover:bg-green-800 text-green-400")">
+                            @(p.IsActive ? "Pasif Et" : "Aktif Et")
+                        </button>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+<Toast @ref="toast" />
+
+@code {
+    private IReadOnlyList<PersonnelItem> people = [];
+    private PersonnelEditModel newPerson = new();
+    private PersonnelEditModel? editing;
+    private bool busy;
+    private Toast toast = default!;
+
+    protected override async Task OnInitializedAsync() => people = await Service.GetAllAsync();
+
+    private async Task AddAsync()
+    {
+        if (await RunAsync(() => Service.SaveAsync(newPerson), "Personel eklendi!")) newPerson = new();
+    }
+
+    private async Task SaveAsync(PersonnelEditModel model)
+    {
+        if (await RunAsync(() => Service.SaveAsync(model), "Güncellendi!")) editing = null;
+    }
+
+    private Task ToggleAsync(PersonnelItem p) =>
+        RunAsync(() => Service.SetActiveAsync(p.Id, !p.IsActive), p.IsActive ? "Pasife alındı" : "Aktif edildi");
+
+    private async Task<bool> RunAsync(Func<Task<Mes.Application.Common.OperationResult>> action, string ok)
+    {
+        busy = true;
+        try
+        {
+            var result = await action();
+            toast.Show(result.Succeeded ? ok : string.Join(" ", result.Errors), !result.Succeeded);
+            if (result.Succeeded) people = await Service.GetAllAsync();
+            return result.Succeeded;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

@@ -14,6 +14,7 @@ public class SecurityEvent
 
     public string? IpAddress { get; set; }
 
+    /// <summary>Girişte yazılan ad (kullanıcı adı; 2026-12-22 öncesi kayıtlarda e-posta).</summary>
     public string? Email { get; set; }
 
     public Guid? UserId { get; set; }

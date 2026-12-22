@@ -41,6 +41,8 @@ public class MachineStart
     public DateTime StartedAtUtc { get; set; }
     public string? Note { get; set; }
 
+    /// <summary>İşlemi yapan personel (listeden seçilir). OperatorId giriş yapan hesap, OperatorName personelin o anki adıdır.</summary>
+    public int? PersonnelId { get; set; }
     public Guid OperatorId { get; set; }
     public string OperatorName { get; set; } = string.Empty;
     public bool IsCancelled { get; set; }
@@ -69,6 +71,10 @@ public enum MachineState
 /// </summary>
 public static class MachineEfficiency
 {
+    /// <summary>Kapanış verimi: net / vardiya kapasitesi. Kapanış ekranındaki canlı yüzde de bunu kullanır.</summary>
+    public static double? FromClosing(int? capacityPerShift, int netQuantity) =>
+        capacityPerShift is > 0 ? Math.Clamp(netQuantity / (double)capacityPerShift.Value, 0, 1) : null;
+
     public static double? Calculate(int capacityPerShift, int shiftMinutes, double elapsedMinutes, double downtimeMinutes, int? netQuantity)
     {
         if (capacityPerShift <= 0 || shiftMinutes <= 0)
@@ -78,7 +84,7 @@ public static class MachineEfficiency
 
         if (netQuantity is { } net)
         {
-            return Math.Clamp(net / (double)capacityPerShift, 0, 1);
+            return FromClosing(capacityPerShift, net);
         }
 
         var worked = Math.Clamp(elapsedMinutes, 0, shiftMinutes);

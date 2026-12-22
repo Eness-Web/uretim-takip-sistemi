@@ -11,6 +11,8 @@ public sealed record MachineOption(int Id, string Name, MachineType Type);
 public sealed record ReasonOption(int Id, string Name, DowntimeCategory Category);
 public sealed record LineMachines(LineOption Line, IReadOnlyList<MachineOption> Machines);
 
+public sealed record ShiftOption(int Id, string Name, TimeOnly Start, TimeOnly End);
+public sealed record PersonOption(int Id, string Name);
 public sealed record ShiftInfo(int Id, string Name, TimeOnly Start, TimeOnly End, DateOnly ProductionDate);
 
 // ---- Operatör ekranı (makine bazlı: Start / Duruş / Kapanış / Geçmiş) ----
@@ -40,7 +42,9 @@ public sealed record OperatorPanel(
     int? CapacityPerShift,
     double? Efficiency,
     IReadOnlyList<ProductOption> Products,
-    IReadOnlyList<ReasonOption> Reasons);
+    IReadOnlyList<ReasonOption> Reasons,
+    IReadOnlyList<ShiftOption> Shifts,
+    IReadOnlyList<PersonOption> Personnel);
 
 public enum HistoryKind
 {
@@ -55,7 +59,17 @@ public sealed record HistoryEntry(
     long Id, HistoryKind Kind, DateTime AtLocal, string ShiftName, string Title, string? Detail, string OperatorName, bool IsCancelled,
     bool CanEdit = false, bool CanDelete = false);
 
-public sealed class MachineStartModel
+/// <summary>Operatör ekranındaki her işlemde zorunlu seçim: vardiya ve işlemi yapan personel.</summary>
+public abstract class OperatorActionModel
+{
+    [Range(1, int.MaxValue, ErrorMessage = "Vardiya seçin.")]
+    public int ShiftId { get; set; }
+
+    [Range(1, int.MaxValue, ErrorMessage = "Operatör seçin.")]
+    public int PersonnelId { get; set; }
+}
+
+public sealed class MachineStartModel : OperatorActionModel
 {
     [Range(1, int.MaxValue, ErrorMessage = "Makine seçin.")]
     public int MachineId { get; set; }
@@ -67,7 +81,7 @@ public sealed class MachineStartModel
     public string? Note { get; set; }
 }
 
-public sealed class ClosingModel
+public sealed class ClosingModel : OperatorActionModel
 {
     [Range(1, int.MaxValue, ErrorMessage = "Makine seçin.")]
     public int MachineId { get; set; }
@@ -80,7 +94,7 @@ public sealed class ClosingModel
 }
 
 /// <summary>Duruşu kapatma: arıza sebebi ve çözüm zorunlu.</summary>
-public sealed class DowntimeEndModel
+public sealed class DowntimeEndModel : OperatorActionModel
 {
     public long DowntimeId { get; set; }
 
@@ -103,6 +117,9 @@ public sealed class RecordEditModel
     public long Id { get; set; }
     public bool DowntimeEnded { get; set; }
 
+    /// <summary>Kaydı yapan personel; 0 ise değiştirilmez (personel seçimi gelmeden önceki kayıtlar).</summary>
+    public int PersonnelId { get; set; }
+
     public int ProductId { get; set; }
     public int ReasonId { get; set; }
 
@@ -122,7 +139,7 @@ public sealed class RecordEditModel
     public int ScrapQuantity { get; set; }
 }
 
-public sealed class DowntimeStartModel
+public sealed class DowntimeStartModel : OperatorActionModel
 {
     [Range(1, int.MaxValue, ErrorMessage = "Makine seçin.")]
     public int MachineId { get; set; }

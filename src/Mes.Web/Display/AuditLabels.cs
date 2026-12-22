@@ -78,6 +78,7 @@ public static class AuditLabels
         ["After"] = "Sonra",
         ["FullName"] = "Ad soyad",
         ["Email"] = "E-posta",
+        ["UserName"] = "Kullanıcı adı",
         ["Name"] = "Ad",
         ["Description"] = "Açıklama",
         ["Reason"] = "Sebep",

@@ -57,7 +57,7 @@ public class UserServiceTests
     private static UserEditModel NewUser(params Guid[] roleIds) => new()
     {
         FullName = "Test Kişi",
-        Email = "kisi@example.com",
+        UserName = "kisi",
         Password = "GucluSifre123",
         RoleIds = roleIds.ToList()
     };
@@ -74,6 +74,23 @@ public class UserServiceTests
         Assert.True(user.IsActive);
         Assert.Equal(["Test Rolü"], user.Roles);
         Assert.Contains(Db.AuditLogs, a => a.Action == AuditAction.Created && a.UserId == _actorId);
+    }
+
+    [Fact]
+    public async Task UserName_IsIndependentFromEmail_AndCannotContainAt()
+    {
+        var plain = NewUser();
+        plain.UserName = "AMakine1"; // e-posta girilmedi
+        Assert.True((await Service.CreateAsync(plain)).Succeeded);
+        Assert.Equal("AMakine1", Assert.Single(await Service.GetUsersAsync()).UserName);
+
+        var sameName = NewUser();
+        sameName.UserName = "amakine1"; // büyük/küçük harf fark etmez
+        Assert.False((await Service.CreateAsync(sameName)).Succeeded);
+
+        var mail = NewUser();
+        mail.UserName = "kisi@example.com";
+        Assert.False((await Service.CreateAsync(mail)).Succeeded);
     }
 
     [Fact]

@@ -26,6 +26,9 @@ public sealed class TurkishIdentityErrorDescriber : IdentityErrorDescriber
     public override IdentityError DuplicateUserName(string userName) =>
         new() { Code = nameof(DuplicateUserName), Description = $"'{userName}' kullanıcı adı zaten kayıtlı." };
 
+    public override IdentityError InvalidUserName(string? userName) =>
+        new() { Code = nameof(InvalidUserName), Description = "Kullanıcı adında sadece İngilizce harf, rakam, nokta, tire ve alt çizgi kullanılabilir." };
+
     public override IdentityError InvalidEmail(string? email) =>
         new() { Code = nameof(InvalidEmail), Description = $"'{email}' geçerli bir e-posta değil." };
 

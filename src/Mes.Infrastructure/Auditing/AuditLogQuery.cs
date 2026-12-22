@@ -58,7 +58,7 @@ internal sealed class AuditLogQuery : IAuditLogQuery
             var term = filter.Search.Trim();
 
             // Aranan isimle eşleşen kullanıcı/rol Id'leri: "bu kişinin kaydına kim dokundu?" sorusu için.
-            var userIds = await db.Users.Where(u => u.FullName.Contains(term) || u.Email!.Contains(term))
+            var userIds = await db.Users.Where(u => u.FullName.Contains(term) || u.UserName!.Contains(term))
                 .Select(u => u.Id.ToString()).ToListAsync();
             var roleIds = await db.Roles.Where(r => r.Name!.Contains(term))
                 .Select(r => r.Id.ToString()).ToListAsync();

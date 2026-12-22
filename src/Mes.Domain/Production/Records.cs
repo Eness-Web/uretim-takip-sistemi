@@ -30,6 +30,8 @@ public class ProductionRecord
     public int GoodQuantity { get; set; }
     public int ScrapQuantity { get; set; }
 
+    /// <summary>İşlemi yapan personel (listeden seçilir). OperatorId giriş yapan hesap, OperatorName personelin o anki adıdır.</summary>
+    public int? PersonnelId { get; set; }
     public Guid OperatorId { get; set; }
     public string OperatorName { get; set; } = string.Empty;
     public DateTime CreatedAtUtc { get; set; }
@@ -57,9 +59,14 @@ public class DowntimeRecord
     /// <summary>Arızanın sebebi (duruş kapatılırken zorunlu).</summary>
     public string? Cause { get; set; }
 
+    /// <summary>Duruşu bitiren personel (başlatandan farklı olabilir).</summary>
+    public string? EndedByName { get; set; }
+
     /// <summary>Nasıl çözüldüğü (duruş kapatılırken zorunlu).</summary>
     public string? Resolution { get; set; }
 
+    /// <summary>İşlemi yapan personel (listeden seçilir). OperatorId giriş yapan hesap, OperatorName personelin o anki adıdır.</summary>
+    public int? PersonnelId { get; set; }
     public Guid OperatorId { get; set; }
     public string OperatorName { get; set; } = string.Empty;
     public bool IsCancelled { get; set; }
@@ -83,7 +90,7 @@ public class DowntimeRecord
     }
 
     /// <summary>Duruşu bitirir. Kural: bitmiş duruş tekrar bitirilemez, bitiş başlangıçtan önce olamaz.</summary>
-    public void End(DateTime endedAtUtc, string cause, string resolution)
+    public void End(DateTime endedAtUtc, string cause, string resolution, string? endedByName = null)
     {
         if (!IsOpen)
         {
@@ -104,5 +111,6 @@ public class DowntimeRecord
         EndedAtUtc = endedAtUtc;
         Cause = cause.Trim();
         Resolution = resolution.Trim();
+        EndedByName = endedByName;
     }
 }

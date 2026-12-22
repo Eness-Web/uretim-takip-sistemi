@@ -16,7 +16,7 @@ public class SeedOptions
 
     public string? AdminPassword { get; set; }
 
-    /// <summary>15 makine hesabının (AMakine1@example.com …) ortak seed şifresi.</summary>
+    /// <summary>15 makine hesabının (AMakine1 …) ortak seed şifresi.</summary>
     public string? OperatorPassword { get; set; }
 
     /// <summary>Diğer örnek hesaplar (deneme, hat mühendisi, fabrika direktörü). Şifre user-secrets'ta.</summary>

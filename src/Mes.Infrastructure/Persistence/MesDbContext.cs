@@ -33,6 +33,7 @@ public class MesDbContext : IdentityDbContext<AppUser, AppRole, Guid>
     public DbSet<ProductionLine> Lines => Set<ProductionLine>();
     public DbSet<Machine> Machines => Set<Machine>();
     public DbSet<Product> Products => Set<Product>();
+    public DbSet<Personnel> Personnel => Set<Personnel>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<DowntimeReason> DowntimeReasons => Set<DowntimeReason>();
     public DbSet<ProductionRecord> ProductionRecords => Set<ProductionRecord>();

@@ -23,11 +23,11 @@ internal sealed class DatabaseSeeder
 
     internal const string EngineerRoleDescription = "Hattından sorumlu mühendis: geçmiş kayıtları düzeltir ve siler (demo).";
 
-    private const string AdminEmail = "yonetici@example.com";
+    private const string AdminUserName = "yonetici";
 
     // Bu çalıştırmada tabloya İLK KEZ eklenen yetkiler (yeni sürümle gelen yetki).
     private HashSet<string> _newPermissionKeys = [];
-    private const string LegacyDemoOperatorEmail = "operator@example.com";
+    private const string LegacyDemoOperatorName = "operator";
 
     private readonly MesDbContext _db;
     private readonly UserManager<AppUser> _userManager;
@@ -80,22 +80,22 @@ internal sealed class DatabaseSeeder
         var lines = await _db.Lines.AsNoTracking().Include(l => l.Machines).OrderBy(l => l.SortOrder).ToListAsync();
         var firstLine = lines.FirstOrDefault();
 
-        await EnsureUserAsync(AdminEmail, "Demo Yönetici", _options.AdminPassword, adminRole, PlantWide());
-        await EnsureUserAsync("deneme@example.com", "Deneme Kullanıcı", _options.TestUserPassword, shiftLeadRole, PlantWide());
-        await EnsureUserAsync("direktor@example.com", "Fabrika Direktörü", _options.TestUserPassword, directorRole, PlantWide());
+        await EnsureUserAsync(AdminUserName, "Demo Yönetici", _options.AdminPassword, adminRole, PlantWide());
+        await EnsureUserAsync("deneme", "Deneme Kullanıcı", _options.TestUserPassword, shiftLeadRole, PlantWide());
+        await EnsureUserAsync("direktor", "Fabrika Direktörü", _options.TestUserPassword, directorRole, PlantWide());
         if (firstLine is not null)
         {
-            await EnsureUserAsync("muhendis@example.com", $"{firstLine.Name} Mühendisi", _options.TestUserPassword, engineerRole,
+            await EnsureUserAsync("muhendis", $"{firstLine.Name} Mühendisi", _options.TestUserPassword, engineerRole,
                 [new UserAccessGrant { LineId = firstLine.Id }]);
         }
 
-        // Her makinenin kendi hesabı: AMakine1@example.com = A Hattı / Makine 1. Sadece o makineyi görür.
+        // Her makinenin kendi hesabı: AMakine1 = A Hattı / Makine 1. Sadece o makineyi görür.
         var machineAccounts = new Dictionary<int, (Guid, string)>();
         foreach (var line in lines)
         {
             foreach (var machine in line.Machines.Where(m => m.IsActive).OrderBy(m => m.SortOrder))
             {
-                var user = await EnsureUserAsync($"{line.Code}Makine{machine.SortOrder}@example.com", $"{line.Name} {machine.Name}",
+                var user = await EnsureUserAsync($"{line.Code}Makine{machine.SortOrder}", $"{line.Name} {machine.Name}",
                     _options.OperatorPassword, operatorRole, [new UserAccessGrant { MachineId = machine.Id }]);
                 if (user is not null)
                 {
@@ -183,32 +183,30 @@ internal sealed class DatabaseSeeder
     /// Kullanıcı yoksa oluşturur. Erişim alanı hiç yoksa verilen alanı atar;
     /// varsa dokunmaz (yönetici panelden değiştirdiyse seed geri almasın).
     /// </summary>
-    private async Task<AppUser?> EnsureUserAsync(string email, string fullName, string? password, AppRole role, List<UserAccessGrant> grants)
+    private async Task<AppUser?> EnsureUserAsync(string userName, string fullName, string? password, AppRole role, List<UserAccessGrant> grants)
     {
-        var user = await _userManager.FindByEmailAsync(email);
+        var user = await _userManager.FindByNameAsync(userName);
         if (user is null)
         {
             if (string.IsNullOrWhiteSpace(password))
             {
                 // Şifre yoksa kullanıcıyı kodda uydurulmuş bir şifreyle OLUŞTURMUYORUZ.
-                _logger.LogWarning("Örnek kullanıcı {Email} oluşturulmadı: Seed şifresi ayarlanmamış (user-secrets).", email);
+                _logger.LogWarning("Örnek kullanıcı {UserName} oluşturulmadı: Seed şifresi ayarlanmamış (user-secrets).", userName);
                 return null;
             }
 
             user = new AppUser
             {
-                UserName = email,
-                Email = email,
-                EmailConfirmed = true,
+                UserName = userName,
                 FullName = fullName,
                 IsActive = true,
                 CreatedAtUtc = DateTime.UtcNow
             };
 
             // UserManager şifreyi hash'leyerek kaydeder; düz metin veritabanına hiç gitmez.
-            ThrowIfFailed(await _userManager.CreateAsync(user, password), $"'{email}' oluşturulamadı");
-            ThrowIfFailed(await _userManager.AddToRoleAsync(user, role.Name!), $"'{email}' role eklenemedi");
-            _logger.LogInformation("Örnek kullanıcı oluşturuldu: {Email}", email);
+            ThrowIfFailed(await _userManager.CreateAsync(user, password), $"'{userName}' oluşturulamadı");
+            ThrowIfFailed(await _userManager.AddToRoleAsync(user, role.Name!), $"'{userName}' role eklenemedi");
+            _logger.LogInformation("Örnek kullanıcı oluşturuldu: {UserName}", userName);
         }
 
         if (!await _db.UserAccessGrants.AnyAsync(g => g.UserId == user.Id))
@@ -231,7 +229,7 @@ internal sealed class DatabaseSeeder
     /// </summary>
     private async Task DeactivateLegacyDemoOperatorAsync()
     {
-        var legacy = await _userManager.FindByEmailAsync(LegacyDemoOperatorEmail);
+        var legacy = await _userManager.FindByNameAsync(LegacyDemoOperatorName);
         if (legacy is { IsActive: true })
         {
             legacy.IsActive = false;
