@@ -37,20 +37,20 @@ internal sealed class ProductionSeeder
         _logger = logger;
     }
 
-    /// <summary>Ana veri: vardiyalar, duruş nedenleri, hatlar/makineler, ürünler, kapasiteler, hedefler, tanklar.</summary>
+    /// <summary>Ana veri: vardiyalar, duruş nedenleri, hatlar/makineler, ürünler, kapasiteler, tanklar.</summary>
     public async Task SeedPlantAsync()
     {
         await SeedMasterDataAsync();
         await EnsureMachineLayoutAsync();
         await SeedCapacitiesAsync();
-        await SeedTargetsAsync();
         await SeedRecipientsAsync();
         await SeedTanksAsync();
     }
 
-    /// <summary>Sadece demo veritabanında: örnek plan ve son 45 günün sahte kayıtları (her makine kendi hesabının adıyla).</summary>
+    /// <summary>Sadece demo veritabanında: örnek hedefler, plan ve son 45 günün sahte kayıtları (her makine kendi hesabının adıyla).</summary>
     public async Task SeedDemoHistoryAsync(IReadOnlyDictionary<int, (Guid UserId, string Name)> machineAccounts)
     {
+        await SeedTargetsAsync();
         await SeedPlanAsync();
         await SeedHistoryAsync(machineAccounts);
     }

@@ -68,8 +68,7 @@ _Son güncelleme: 2026-12-22_
 - Makine hesapları / erişim alanı / operatör kuralları (yukarıda). `IOperatorService.CancelClosingAsync` kaldırıldı; yerine `GetEditAsync`, `EditAsync`, `CancelAsync`. `EndDowntimeAsync` artık `DowntimeEndModel` alıyor.
 
 ## Bilinen eksikler / farklar
-- Sahte geçmiş ve aylık hedefler eski küçük kapasitelerle üretildi (yüzdeler doğru, miktarlar eski ölçekte): raporda toplamlar ve hedef gerçekleşme yeni kayıtlarla karışınca anlamsızlaşır. Yeniden üretmek Enes'in onayını bekliyor.
-- Geliştirme veritabanındaki eski sahte geçmiş (eski makine adlarıyla, "Demo Operatör" adına yazılmış kayıtlar) hâlâ duruyor; temiz demo için veritabanı sıfırlanıp seed yeniden çalıştırılmalı (Enes'in onayı gerekli).
+- Yerel veritabanı boş başlıyor (Enes'in isteği, 2026-12-22): üretim, duruş, start, hedef ve plan kayıtları silindi; geliştirmede `Seed:FillHistory` kapalı. Yedek: `src/Mes.Web/App_Data/yedek/` (repoya girmez). Docker demosunda sahte geçmiş `SEED_FILL_HISTORY` ile açık kalır.
 - Talimattan kalanlar: bölüm yönetimi, kullanıcıya özel izin, sistem izleme paneli, SignalR, offline.
 - Refresh token rotation: Blazor Server'da token yok; karşılığı sunucu tarafı oturum kaydı. WASM + API'ye geçilirse yapılacak.
 - Talimattan sapma (Enes'in onayıyla): süre sınırı olmayan roller 30 dk kuralının dışında; en yetkili hesap (Sistem Yöneticisi) da dahil.
@@ -82,5 +81,5 @@ _Son güncelleme: 2026-12-22_
 
 ## Sıradaki adım
 - GitHub: private repo `Eness-Web/uretim-takip-sistemi` (`main`). Sırlar repoda yok (user-secrets).
-- Sunucu seçimi (Enes) ve yayına alma; öncesinde sahte geçmişin yenilenmesi ve ziyaretçi demo hesabı.
+- Sunucu seçimi (Enes) ve yayına alma; öncesinde ziyaretçi demo hesabı.
 - Sonra: kayıt saklama/temizleme politikası, ya da talimattaki sıradaki madde.
