@@ -51,6 +51,8 @@ _Son güncelleme: 2026-12-22_
   - Sayılar panoyla aynı motordan (`ProductionStats`). `reports.view` ve erişim alanı sunucuda uygulanır; hattın tamamını görmeyen kişiye hat toplamları yazılmaz. Makine filtresi makine satırlarını daraltır, hat toplamlarını değiştirmez.
   - Verim sütunları mevcut KPI hesabını kullanır; KPI yeniden tasarlanınca Excel de kendiliğinden değişir.
 
+- **Yayın paketi (2026-12-22):** `docker-compose.yml` = Caddy (HTTPS) + uygulama + MySQL; kurulum `docs/YAYIN.md`. Yayında migration açılışta uygulanır (`Database:MigrateOnStartup`), çerez anahtarları kalıcı klasörde (`DataProtection:KeysPath`). Şifreleri `tools/create-env.sh` üretir. GitHub Actions (`ci.yml`) her gönderimde testleri çalıştırır ve paketi temiz Linux'ta kurup dener (`tools/docker-smoke-test.sh`). Bu bilgisayarda Docker kurulu değil.
+
 ## Devam eden
 - Yok.
 
@@ -72,4 +74,5 @@ _Son güncelleme: 2026-12-22_
 
 ## Sıradaki adım
 - GitHub: private repo `Eness-Web/uretim-takip-sistemi` (`main`). Sırlar repoda yok (user-secrets).
+- Sunucu seçimi (Enes) ve yayına alma; öncesinde KPI ve ziyaretçi demo hesabı.
 - Sonra: kayıt saklama/temizleme politikası, ya da talimattaki sıradaki madde. KPI en sona.

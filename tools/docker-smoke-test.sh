@@ -23,6 +23,9 @@ check "stil dosyası" "$(req "$base/tailwind.css")" 200
 check "blazor betiği" "$(req "$base/_framework/blazor.web.js")" 200
 check "Excel indirme" "$(req "$export_url")" 200
 check "Excel dosya imzası" "$(head -c 2 "$body")" PK
+# docs/YAYIN.md içindeki yedek komutu
+docker compose exec -T db sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysqldump -u root --single-transaction mes' > "$body"
+check "yedek alınıyor" "$(grep -c 'CREATE TABLE .Users.' "$body")" 1
 docker compose restart app >/dev/null 2>&1
 docker compose up -d --wait >/dev/null 2>&1
 check "yeniden başlatınca oturum sürüyor" "$(req "$export_url")" 200
