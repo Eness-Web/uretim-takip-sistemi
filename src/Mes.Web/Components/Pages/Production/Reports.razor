@@ -22,7 +22,7 @@
             <label class="relative bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-300 cursor-pointer">
                 @start.ToString("dd MMM", ProductionLabels.Tr) — @end.ToString("dd MMM yyyy", ProductionLabels.Tr)
                 <input type="date" value="@end.ToString("yyyy-MM-dd")" max="@Clock.Today.ToString("yyyy-MM-dd")" @onchange="OnDatePicked"
-                       onclick="try{this.showPicker()}catch(e){}" class="absolute inset-0 opacity-0 cursor-pointer w-full" aria-label="Bitiş tarihi" />
+                       data-open-picker class="absolute inset-0 opacity-0 cursor-pointer w-full" aria-label="Bitiş tarihi" />
             </label>
             <button @onclick="() => Go(monthly, end.AddDays(Span), machineName)" disabled="@(end >= Clock.Today)" class="w-8 h-8 bg-slate-800 hover:bg-slate-700 rounded-lg flex items-center justify-center disabled:opacity-30" aria-label="Sonraki dönem">
                 <NavIcon Name="right" />
@@ -213,7 +213,7 @@ else
     private (DateOnly, DateOnly) exportPeriod;
     private IReadOnlyList<MachineNameCount> machineNames = [];
 
-    /// <summary>Eski uygulamadaki gibi kayan pencere: bitiş tarihinden geriye 7 (haftalık) ya da 30 (aylık) gün.</summary>
+    /// <summary>Kayan pencere: bitiş tarihinden geriye 7 (haftalık) ya da 30 (aylık) gün.</summary>
     private int Span => monthly ? 30 : 7;
 
     private static bool HasData(MachineReportRow m) => m.Efficiency is not null || m.DowntimeCount > 0 || m.Net > 0;

@@ -59,7 +59,7 @@ internal sealed class DatabaseSeeder
 
         var adminRole = await EnsureRoleAsync(AdminRoleName, "Tüm yetkilere sahip yönetici (demo).", PermissionKeys.All);
 
-        // Operatör ekranı vardiya boyunca açık kalır: hareketsizlik süre sınırı yok (Enes'in kararı, 2026-12-21).
+        // Operatör ekranı vardiya boyunca açık kalır: hareketsizlik süre sınırı yok.
         var operatorRole = await EnsureRoleAsync(OperatorRoleName, "Makine operatörü: sadece atandığı makinede kayıt girer (demo).",
             [PermissionKeys.ProductionView, PermissionKeys.ProductionRecord, PermissionKeys.SessionNoIdleTimeout]);
 

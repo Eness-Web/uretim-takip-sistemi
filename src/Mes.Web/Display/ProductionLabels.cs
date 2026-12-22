@@ -35,7 +35,7 @@ public static class ProductionLabels
 
     public static string ShortDate(DateOnly date) => date.ToString("d MMMM yyyy", Tr);
 
-    /// <summary>Makine/hat verimi rengi (eski sistemle aynı eşikler: %90 ve %75).</summary>
+    /// <summary>Makine/hat verimi rengi (eşikler: %90 ve %75).</summary>
     public static string EffLevel(double? ratio) => ratio switch
     {
         null => "lvl-none",

@@ -76,6 +76,7 @@ _Son güncelleme: 2026-12-22_
 - Makine hesapları / erişim alanı / operatör kuralları (yukarıda). `IOperatorService.CancelClosingAsync` kaldırıldı; yerine `GetEditAsync`, `EditAsync`, `CancelAsync`. `EndDowntimeAsync` artık `DowntimeEndModel` alıyor.
 
 ## Bilinen eksikler / farklar
+- Güvenlik (2026-12-22): MySqlConnector 2.6.2'ye çekildi (GHSA-473q-m89c-ghf8), CSP / X-Frame-Options / nosniff / Referrer-Policy başlıkları eklendi. Satır içi betik yasak: yeni betik `wwwroot/js` altına yazılır. Bağımsız sızma testi yapılmadı; iki adımlı giriş yok.
 - E-postalar SMTP ayarı girilene kadar gerçekten gitmez, `src/Mes.Web/App_Data/mail` klasörüne `.eml` yazılır; ekran bunu söyler. Ayar: `tools/smtp-ayarla.ps1` (geliştirme) / `.env` (yayın, `docs/YAYIN.md`). Rapor Alıcıları'nda "Deneme gönder" var. Gerçek bir sunucuyla henüz denenmedi; testler sahte yerel SMTP sunucusuyla.
 - Plan ve hedef ekranı sadece içinde bulunulan ayı gösterir.
 - Yerel veritabanı boş başlıyor (Enes'in isteği, 2026-12-22): üretim, duruş, start, hedef ve plan kayıtları silindi; geliştirmede `Seed:FillHistory` kapalı. Yedek: `src/Mes.Web/App_Data/yedek/` (repoya girmez). Docker demosunda sahte geçmiş `SEED_FILL_HISTORY` ile açık kalır.
@@ -90,6 +91,6 @@ _Son güncelleme: 2026-12-22_
 - Vardiya dışı düzeltme yasağı testlerle doğrulandı (tarayıcıda denenmedi).
 
 ## Sıradaki adım
+- **Karar (2026-12-22):** proje canlıda kullanılmayacak, portfolyo sitesinde vitrin olacak. Herkese açılacak temiz kopya ayrı klasörde: `Documents\Mes-Vitrin` (kişisel notlar ve eski geçmiş yok).
 - GitHub: private repo `Eness-Web/uretim-takip-sistemi` (`main`). Sırlar repoda yok (user-secrets).
-- Sunucu seçimi (Enes) ve yayına alma; öncesinde ziyaretçi demo hesabı.
 - Sonra: kayıt saklama/temizleme politikası, ya da talimattaki sıradaki madde.

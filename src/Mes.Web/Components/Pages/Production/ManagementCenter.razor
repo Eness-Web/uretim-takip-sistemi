@@ -337,7 +337,7 @@ else
     </div>
 }
 
-@* Silme onayı (eski uygulamadaki confirm() penceresinin karşılığı) *@
+@* Silme onayı *@
 @if (confirmText is not null)
 {
     <div class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
@@ -396,7 +396,7 @@ else
 
     private string TargetText(int lineId) => targetValues.TryGetValue(lineId, out var v) && v > 0 ? Tw.Kg(v.Value) : "";
 
-    /// <summary>Eski uygulamadaki gibi: rakam dışını at, binlik ayraçla göster.</summary>
+    /// <summary>Rakam dışını at, binlik ayraçla göster.</summary>
     private void OnTargetInput(int lineId, ChangeEventArgs e)
     {
         var digits = new string((e.Value?.ToString() ?? "").Where(char.IsAsciiDigit).ToArray());
@@ -526,7 +526,7 @@ else
         }
     }
 
-    /// <summary>Eski uygulamadaki gibi bugünden geriye 7 / 30 gün.</summary>
+    /// <summary>Bugünden geriye 7 / 30 gün.</summary>
     private async Task SendReportAsync(bool monthly)
     {
         sending = true;

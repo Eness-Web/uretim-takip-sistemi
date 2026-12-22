@@ -112,6 +112,26 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+// Tarayıcıya verilen koruma kuralları (hata sayfaları dahil her yanıtta).
+// frame-ancestors / X-Frame-Options: sayfa başka bir siteye gömülemez (clickjacking).
+// script-src 'self': sayfaya sızan satır içi betik çalışmaz. Geliştirmede Visual Studio'nun kendi betikleri için gevşektir.
+var contentSecurityPolicy = app.Environment.IsDevelopment()
+    ? "frame-ancestors 'none'"
+    : "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+app.Use((context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        var headers = context.Response.Headers;
+        headers.ContentSecurityPolicy = contentSecurityPolicy;
+        headers.XFrameOptions = "DENY";
+        headers.XContentTypeOptions = "nosniff";
+        headers["Referrer-Policy"] = "same-origin";
+        return Task.CompletedTask;
+    });
+    return next(context);
+});
+
 app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();

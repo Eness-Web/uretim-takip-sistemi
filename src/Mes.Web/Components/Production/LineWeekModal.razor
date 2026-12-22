@@ -1,4 +1,4 @@
-@* Hat detay penceresi (eski uygulamadaki DetailModal): seçili gün ve önceki 6 gün, her gün makine kartları. *@
+@* Hat detay penceresi: seçili gün ve önceki 6 gün, her gün makine kartları. *@
 @inject IProductionDashboardService Dashboard
 @inject Mes.Application.Common.IPlantClock Clock
 
@@ -13,7 +13,7 @@
                 <label class="relative bg-slate-800 border border-slate-600 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 cursor-pointer">
                     @Tw.Day(current)
                     <input type="date" value="@current.ToString("yyyy-MM-dd")" max="@Clock.Today.ToString("yyyy-MM-dd")" @onchange="OnDatePicked"
-                           onclick="try{this.showPicker()}catch(e){}" class="absolute inset-0 opacity-0 cursor-pointer w-full" aria-label="Tarih seç" />
+                           data-open-picker class="absolute inset-0 opacity-0 cursor-pointer w-full" aria-label="Tarih seç" />
                 </label>
                 <button @onclick="() => MoveAsync(1)" disabled="@(current >= Clock.Today)" class="w-8 h-8 bg-slate-800 hover:bg-slate-700 rounded-lg flex items-center justify-center disabled:opacity-30" aria-label="Sonraki gün">
                     <NavIcon Name="right" />

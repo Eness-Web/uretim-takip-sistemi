@@ -5,7 +5,7 @@
 namespace Mes.Infrastructure.Persistence.Migrations
 {
     /// <summary>
-    /// Enes'in kararı (2026-12-21, ikinci): silme hat mühendisinde de kalsın. "DeleteOnlyForAdmin"ın kaldırdığı
+    /// Silme hat mühendisinde de kalsın. "DeleteOnlyForAdmin"ın kaldırdığı
     /// production.delete ve geçmişi düzeltme (production.edit-past) mevcut "Hat Mühendisi" rolüne bir kez verilir,
     /// rol açıklaması da güncellenir. Bundan sonra bu yetkiler rol ekranından verilip alınır; seed geri eklemez.
     /// Yetki satırı henüz yoksa (boş veritabanı) hiçbir şey eklenmez; o durumda seed rolü baştan doğru kurar.

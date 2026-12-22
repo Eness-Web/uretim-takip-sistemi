@@ -1,4 +1,4 @@
-@* Hat kartındaki 7 günlük verim eğrisi (eski uygulamadaki MiniLineChart'ın aynısı). Değerler 0-100. *@
+@* Hat kartındaki 7 günlük verim eğrisi. Değerler 0-100. *@
 @{
     const double w = 300, h = 100;
     var data = Points.Where(p => p.Efficiency is not null).Select(p => Math.Clamp(p.Efficiency!.Value * 100, 0, 100)).ToList();

@@ -16,6 +16,7 @@ check "site adı göndermeyen bağlantı (IP ile giriş)" "$(curl -sk -o /dev/nu
 check "girişsiz rapor kapalı" "$(req "$export_url")" 302
 check "giriş sayfası" "$(req "$base/Account/Login")" 200
 token=$(grep -oP 'name="__RequestVerificationToken" value="\K[^"]+' "$body" | head -1)
+check "başka siteye gömülemez" "$(curl -skI "$base/Account/Login" | tr -d '\r' | grep -ic '^x-frame-options: DENY$')" 1
 check "yönetici girişi" "$(req "$base/Account/Login" --data-urlencode "_handler=login" --data-urlencode "__RequestVerificationToken=$token" \
   --data-urlencode "Input.UserName=yonetici" --data-urlencode "Input.Password=$password")" 302
 check "ana sayfa" "$(req "$base/")" 200

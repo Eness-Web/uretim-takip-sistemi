@@ -240,7 +240,7 @@ internal sealed class ProductionStats
             state == MachineState.Down ? open?.Reason.Name : null, net, unit);
     }
 
-    /// <summary>Hat verimi = verisi olan makinelerin verim ortalaması (eski sistemle aynı kural).</summary>
+    /// <summary>Hat verimi = verisi olan makinelerin verim ortalaması.</summary>
     public static double? LineEfficiency(IEnumerable<MachineDay> machines)
     {
         var values = machines.Where(m => m.Efficiency is not null).Select(m => m.Efficiency!.Value).ToList();

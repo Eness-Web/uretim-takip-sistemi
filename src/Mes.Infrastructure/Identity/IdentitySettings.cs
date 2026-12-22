@@ -14,7 +14,7 @@ public static class IdentitySettings
         options.Password.RequireLowercase = true;
         options.Password.RequireNonAlphanumeric = false;
 
-        // Lockout: 5 yanlış denemede 10 dakika kilit (docs/GELISTIRME_TALIMATLARI.md §8). Yeni kullanıcılar için de açık.
+        // Lockout: 5 yanlış denemede 10 dakika kilit. Yeni kullanıcılar için de açık.
         options.Lockout.MaxFailedAccessAttempts = 5;
         options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(10);
         options.Lockout.AllowedForNewUsers = true;

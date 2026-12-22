@@ -3,7 +3,7 @@ using Mes.Domain.Production;
 namespace Mes.Web.Display;
 
 /// <summary>
-/// Eski uygulamadaki renk/durum sınıflarının (Tailwind) tek yerde toplanmış hâli.
+/// Renk/durum sınıflarının (Tailwind) tek yerde toplanmış hâli.
 /// Tailwind bu dosyayı da tarar (Styles/tailwind.css → @source "../Display"), bu yüzden sınıf adları tam yazılmalı.
 /// </summary>
 public static class Tw
@@ -74,13 +74,13 @@ public static class Tw
         _ => "● Pasif"
     };
 
-    /// <summary>"%95" biçimi (eski uygulamada tam sayı yüzde).</summary>
+    /// <summary>"%95" biçimi (tam sayı yüzde).</summary>
     public static string Pct(double? ratio) => ratio is { } r ? "%" + Math.Round(r * 100).ToString("0", ProductionLabels.Tr) : "—";
 
     public static string Width(double? ratio) =>
         "width:" + ProductionLabels.Bar(ratio).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "%";
 
-    /// <summary>"02 Aralık 2026" (eski uygulamanın tr-TR 2-digit gün biçimi).</summary>
+    /// <summary>"02 Aralık 2026" (tr-TR, iki haneli gün).</summary>
     public static string Day(DateOnly d) => d.ToString("dd MMMM yyyy", ProductionLabels.Tr);
 
     public static string Kg(double v) => Math.Round(v).ToString("N0", ProductionLabels.Tr);
