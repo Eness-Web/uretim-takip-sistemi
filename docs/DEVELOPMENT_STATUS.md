@@ -51,6 +51,12 @@ _Son güncelleme: 2026-12-22_
   - Sayılar panoyla aynı motordan (`ProductionStats`). `reports.view` ve erişim alanı sunucuda uygulanır; hattın tamamını görmeyen kişiye hat toplamları yazılmaz. Makine filtresi makine satırlarını daraltır, hat toplamlarını değiştirmez.
 
 - **Kullanıcı adı ve personel seçimi (2026-12-22, migration `UserNamesAndPersonnel`):** Giriş kullanıcı adıyla (e-posta isteğe bağlı bilgi, girişte geçmez; '@' yasak). Operatör ekranında start, duruş başlat/bitir ve kapanış için vardiya + operatör seçmek zorunlu; sunucu da denetler, seçilen vardiya o an çalışan vardiya olmalı. Kayda seçilen personelin adı yazılır, hesap `OperatorId`'de kalır. Personel listesi: Yönetim Merkezi → Personel (silinmez, pasife alınır). Kapanışta net yazılırken canlı yüzde (`MachineEfficiency.FromClosing`).
+- **Hedef, plan ve rapor alıcıları (2026-12-22, migration `PlanQuantitiesAndRecipientUsers`):**
+  - Geç kapanış: biten vardiyanın kapanışı 1 saat daha girilir ve düzeltilir (`ShiftSchedule.LateClosing`); o vardiyada start olmalı. Start ve duruş geçmiş vardiyaya yazılamaz.
+  - Plan satırı haftalık (ayın 4 haftası; 4. hafta ay sonuna kadar) ya da günlüktür ve adet zorunludur. Hattın ay toplamı (haftalık + günlük) aylık hedefi aşamaz; hedef yoksa plan girilmez; hedef planın altına indirilemez.
+  - Rapor alıcısı = kullanıcı + e-posta (kurumsal/kişisel). Herkese ayrı e-posta gider; içerik gönderim anındaki role (`reports.view`) ve erişim alanına göre süzülür. Kullanıcısı olmayan eski alıcıya, pasif ya da yetkisi alınmış kullanıcıya gitmez. Bir adres hata verirse diğerleri yine alır.
+  - E-posta düzeni: başlık kartı + hat başına kart (toplam duruş, toplam üretim, en sık nedenler, dönemin planı).
+  - Tanklar: görme `tanks.view`, güncelleme `tanks.manage`; Roller ekranından yönetilir.
 - **Yayın paketi (2026-12-22):** `docker-compose.yml` = Caddy (HTTPS) + uygulama + MySQL; kurulum `docs/YAYIN.md`. Yayında migration açılışta uygulanır (`Database:MigrateOnStartup`), çerez anahtarları kalıcı klasörde (`DataProtection:KeysPath`). Şifreleri `tools/create-env.sh` üretir. GitHub Actions (`ci.yml`) her gönderimde testleri çalıştırır ve paketi temiz Linux'ta kurup dener (`tools/docker-smoke-test.sh`). Bu bilgisayarda Docker kurulu değil.
 
 - **Verim (KPI) ve canlı pano (2026-12-22, Enes'in tarifi):**
@@ -69,6 +75,8 @@ _Son güncelleme: 2026-12-22_
 - Makine hesapları / erişim alanı / operatör kuralları (yukarıda). `IOperatorService.CancelClosingAsync` kaldırıldı; yerine `GetEditAsync`, `EditAsync`, `CancelAsync`. `EndDowntimeAsync` artık `DowntimeEndModel` alıyor.
 
 ## Bilinen eksikler / farklar
+- E-postalar geliştirmede gerçekten gitmez, `src/Mes.Web/App_Data/mail` klasörüne `.eml` yazılır (`Email:Mode=Pickup`). Gerçek gönderim için SMTP bilgisi gerekir (şifre user-secrets / ortam değişkeni).
+- Plan ve hedef ekranı sadece içinde bulunulan ayı gösterir.
 - Yerel veritabanı boş başlıyor (Enes'in isteği, 2026-12-22): üretim, duruş, start, hedef ve plan kayıtları silindi; geliştirmede `Seed:FillHistory` kapalı. Yedek: `src/Mes.Web/App_Data/yedek/` (repoya girmez). Docker demosunda sahte geçmiş `SEED_FILL_HISTORY` ile açık kalır.
 - Talimattan kalanlar: bölüm yönetimi, kullanıcıya özel izin, sistem izleme paneli, SignalR, offline.
 - Refresh token rotation: Blazor Server'da token yok; karşılığı sunucu tarafı oturum kaydı. WASM + API'ye geçilirse yapılacak.
@@ -76,7 +84,7 @@ _Son güncelleme: 2026-12-22_
 - Eski giriş denemesi / güvenlik olayı / oturum kayıtları için saklama (temizleme) politikası henüz yok.
 
 ## Derleme / test
-- `dotnet build Mes.sln`: 0 hata. `dotnet test`: 132/132 başarılı (2026-12-22). Tarayıcıda iki ayrı oturumla (direktör + AMakine5) start → duruş → bitiş → kapanış aynı saniyede panoya yansıdı; mühendis hesabıyla silme denendi. Şifre öneri ekranı tarayıcıda denenmedi.
+- `dotnet build Mes.sln`: 0 hata. `dotnet test`: 148/148 başarılı (2026-12-22). Yönetim Merkezi (hedef, plan, alıcı, gönderim) ve geç kapanış, bellekte çalışan geçici bir kopyada tarayıcıyla denendi. Tarayıcıda iki ayrı oturumla (direktör + AMakine5) start → duruş → bitiş → kapanış aynı saniyede panoya yansıdı; mühendis hesabıyla silme denendi. Şifre öneri ekranı tarayıcıda denenmedi.
 - Tarayıcıda: giriş ekranında demo butonları yok; `AMakine1` panoda sadece A Hattı / Makine 1'i görüyor; `/production/machine/2` "Makine bulunamadı", `/operator?machine=2` erişilemiyor; `/operator` doğrudan Makine 1'e gidiyor; geçmişte "Düzelt" var, "Sil" yok.
 - Vardiya dışı düzeltme yasağı testlerle doğrulandı (tarayıcıda denenmedi).
 

@@ -210,6 +210,9 @@
         scrap = null;
     }
 
+    /// <summary>Kapanışta yeni biten vardiya seçildiyse onun bilgisi (yüzde o vardiyanın ürününe göre hesaplanır).</summary>
+    private LateClosingInfo? LateSelected => panel?.LateClosing is { } l && l.Shift.Id == shiftId ? l : null;
+
     private bool ChoiceMissing => shiftId == 0 || personnelId == 0;
 
     private T WithChoice<T>(T model) where T : OperatorActionModel
@@ -591,11 +594,11 @@
 
     private RenderFragment EndView => __builder =>
     {
-        var unit = ProductionLabels.Unit(panel!.Unit);
+        var unit = ProductionLabels.Unit(LateSelected?.Unit ?? panel!.Unit);
         <div class="max-w-2xl mx-auto space-y-4">
             <div class="@Card border-l-4 border-orange-500">
                 <h2 class="text-2xl font-black text-gray-800">KAPANIŞ</h2>
-                <p class="text-gray-500 mt-1">@panel.MachineName — Net üretim ve fire giriniz</p>
+                <p class="text-gray-500 mt-1">@panel!.MachineName — Net üretim ve fire giriniz</p>
             </div>
 
             @if (panel.Closing is { } closing)
@@ -603,7 +606,7 @@
                 <div class="bg-orange-50 border-2 border-orange-400 rounded-lg p-5 flex items-center justify-between">
                     <div>
                         <p class="font-black text-orange-700">✓ Bu vardiya kapatıldı</p>
-                        <p class="text-orange-600 text-sm mt-1">@closing.CreatedAtLocal.ToString("HH:mm") · @closing.OperatorName · Net @Tw.Kg(closing.Good) · Fire @Tw.Kg(closing.Scrap) @unit · Verim @ProductionLabels.Pct(panel.Efficiency)</p>
+                        <p class="text-orange-600 text-sm mt-1">@closing.CreatedAtLocal.ToString("HH:mm") · @closing.OperatorName · Net @Tw.Kg(closing.Good) · Fire @Tw.Kg(closing.Scrap) @ProductionLabels.Unit(panel.Unit) · Verim @ProductionLabels.Pct(panel.Efficiency)</p>
                     </div>
                     @if (closing.CanEdit)
                     {
@@ -615,9 +618,18 @@
             }
             else if (panel.Start is null)
             {
-                <div class="@Card text-gray-500">Kapanış için önce bu vardiyada makine start kaydı olmalı.</div>
+                <div class="@Card text-gray-500">@panel.Shift.Name vardiyasının kapanışı için önce makine start kaydı olmalı.</div>
             }
-            else
+
+            @if (panel.LateClosing is { } late)
+            {
+                <div class="bg-orange-50 border-2 border-orange-400 rounded-lg p-5">
+                    <p class="font-black text-orange-700">@late.Shift.Name vardiyasının kapanışı girilmedi (@late.ProductName)</p>
+                    <p class="text-orange-600 text-sm mt-1">Saat @late.Until.ToString("HH:mm") olana kadar girebilirsiniz: aşağıdan @late.Shift.Name vardiyasını seçin.</p>
+                </div>
+            }
+
+            @if (panel.LateClosing is not null || (panel.Start is not null && panel.Closing is null))
             {
                 @ChoicePicker
                 <div class="@Card space-y-4">
@@ -706,8 +718,8 @@
     /// <summary>Net üretim yazılırken vardiya kapasitesine göre canlı yüzde.</summary>
     private RenderFragment LivePercent => __builder =>
     {
-        var unit = ProductionLabels.Unit(panel!.Unit);
-        if (panel.CapacityPerShift is { } capacity && capacity > 0)
+        var unit = ProductionLabels.Unit(LateSelected?.Unit ?? panel!.Unit);
+        if ((LateSelected is { } late ? late.CapacityPerShift : panel!.CapacityPerShift) is { } capacity && capacity > 0)
         {
             var ratio = MachineEfficiency.FromClosing(capacity, good ?? 0);
             <div class="bg-gray-900 text-white rounded-lg shadow p-6 flex items-center justify-between" aria-live="polite">
@@ -722,7 +734,7 @@
                 <p id="live-percent" class="text-5xl font-black @(good is null ? "text-gray-400" : Tw.EffText(ratio))">@(good is null ? "%—" : ProductionLabels.Pct(ratio))</p>
             </div>
         }
-        else
+        else if (LateSelected is not null || panel!.Start is not null)
         {
             <p class="text-sm text-gray-500">Bu ürün için kapasite girilmemiş; yüzde hesaplanamıyor.</p>
         }

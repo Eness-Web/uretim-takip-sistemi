@@ -14,7 +14,8 @@ public interface IEmailSender
 /// <summary>Rapor e-postasının HTML'ini üretir (ekranda önizleme için de kullanılır).</summary>
 public interface IReportEmailBuilder
 {
-    string BuildHtml(Mes.Application.Production.ProductionReport report, string? recipientName = null);
+    string BuildHtml(Mes.Application.Production.ProductionReport report, string? recipientName = null,
+        IReadOnlyList<Mes.Application.Production.PlanItem>? plan = null);
 
     string BuildSubject(ReportPeriod period);
 
@@ -32,7 +33,7 @@ public interface IReportMailer
     /// <summary>Zamanlayıcı için: dönem daha önce otomatik gönderilmediyse gönderir. Kullanıcı yetkisi sormaz.</summary>
     Task<bool> SendScheduledAsync(ReportPeriod period, CancellationToken ct = default);
 
-    /// <summary>Önizleme: ilk aktif alıcının göreceği HTML.</summary>
+    /// <summary>Önizleme: oturumdaki kullanıcının kendi yetkisiyle alacağı e-postanın HTML'i.</summary>
     Task<string> PreviewAsync(ReportPeriod period);
 
     /// <summary>Tarih aralığındaki üretim planını aktif alıcılara (kendi hatları) gönderir. Yetki: production.manage.</summary>

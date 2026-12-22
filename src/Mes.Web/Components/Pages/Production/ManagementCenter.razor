@@ -53,6 +53,7 @@ else
                             </label>
                             <input id="target-@t.LineId" type="text" inputmode="numeric" value="@TargetText(t.LineId)" @oninput="e => OnTargetInput(t.LineId, e)"
                                    class="w-full bg-slate-800 border border-slate-600 text-white font-black px-4 py-3 rounded-xl outline-none text-lg" />
+                            @PlanStatus(t)
                         </div>
                     }
                 </div>
@@ -78,7 +79,16 @@ else
                 @if (adding)
                 {
                     <div class="bg-slate-800/50 border border-orange-700/50 rounded-xl p-4 mb-6 space-y-3">
-                        <h4 class="text-sm font-bold text-orange-400">Yeni Plan Ekle</h4>
+                        <div class="flex items-center justify-between">
+                            <h4 class="text-sm font-bold text-orange-400">Yeni Plan Ekle</h4>
+                            <div class="flex gap-2" role="group" aria-label="Plan türü">
+                                @foreach (var (kind, text) in new[] { (PlanKind.Weekly, "Haftalık"), (PlanKind.Daily, "Günlük") })
+                                {
+                                    <button type="button" @onclick="() => newPlan.Kind = kind" aria-pressed="@(newPlan.Kind == kind ? "true" : "false")"
+                                            class="px-4 py-2 rounded-xl text-sm font-bold transition-all @(newPlan.Kind == kind ? "bg-orange-600 text-white" : "bg-slate-700 text-slate-300 hover:bg-slate-600")">@text</button>
+                                }
+                            </div>
+                        </div>
                         <div class="grid grid-cols-2 gap-3">
                             <div>
                                 <label for="np-line" class="text-xs text-slate-500 mb-1 block">Hat</label>
@@ -89,32 +99,21 @@ else
                                     }
                                 </select>
                             </div>
-                            <div>
-                                <label for="np-week" class="text-xs text-slate-500 mb-1 block">Hafta</label>
-                                <select id="np-week" @bind="newPlan.WeekNumber" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm">
-                                    @for (var w = 1; w <= 4; w++)
-                                    {
-                                        <option value="@w">@w. Hafta</option>
-                                    }
-                                </select>
-                            </div>
+                            @PeriodInput(newPlan, "np")
                         </div>
                         <div>
                             <label for="np-product" class="text-xs text-slate-500 mb-1 block">Ürün Adı</label>
                             <input id="np-product" @bind="newPlan.ProductName" maxlength="100" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm" />
                         </div>
-                        <div>
-                            <label for="np-cap" class="text-xs text-slate-500 mb-1 block">Vardiya Kapasitesi (adet) — opsiyonel</label>
-                            <input id="np-cap" type="number" min="0" @bind="newPlan.CapacityPerShift" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm" />
-                        </div>
                         <div class="grid grid-cols-2 gap-3">
                             <div>
-                                <label for="np-start" class="text-xs text-slate-500 mb-1 block">Başlangıç Tarihi — opsiyonel</label>
-                                <input id="np-start" type="date" @bind="newPlan.StartDate" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm [color-scheme:dark]" />
+                                <label for="np-qty" class="text-xs text-slate-500 mb-1 block">Planlanan Üretim (adet)</label>
+                                <input id="np-qty" type="number" min="1" @bind="newPlan.PlannedQuantity" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm" />
+                                <p class="text-xs text-slate-400 mt-1">@RemainingText(newPlan.LineId)</p>
                             </div>
                             <div>
-                                <label for="np-end" class="text-xs text-slate-500 mb-1 block">Bitiş Tarihi — opsiyonel</label>
-                                <input id="np-end" type="date" @bind="newPlan.EndDate" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm [color-scheme:dark]" />
+                                <label for="np-cap" class="text-xs text-slate-500 mb-1 block">Vardiya Kapasitesi (adet) — opsiyonel</label>
+                                <input id="np-cap" type="number" min="0" @bind="newPlan.CapacityPerShift" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm" />
                             </div>
                         </div>
                         <button @onclick="() => SavePlanAsync(newPlan)" class="w-full py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-black rounded-lg transition-all">✓ Ekle</button>
@@ -147,7 +146,7 @@ else
                         <div class="border rounded-xl p-4" style="background-color:@(line.Color)1a;border-color:@(line.Color)99">
                             <div class="flex items-center justify-between mb-3">
                                 <h4 class="text-sm font-black" style="color:@line.Color">@line.Name.ToUpper(ProductionLabels.Tr)</h4>
-                                <span class="text-xs text-slate-500">@own.Count ürün</span>
+                                <span class="text-xs text-slate-400">@own.Count satır · @RemainingText(line.Id)</span>
                             </div>
                             @if (own.Count == 0)
                             {
@@ -163,10 +162,16 @@ else
                                             {
                                                 <div class="space-y-2">
                                                     <input @bind="editing.ProductName" maxlength="100" aria-label="Ürün adı" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-1.5 rounded-lg outline-none text-sm" />
-                                                    <input type="number" min="0" @bind="editing.CapacityPerShift" placeholder="Kapasite (adet/vardiya)" aria-label="Kapasite (adet/vardiya)" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-1.5 rounded-lg outline-none text-sm" />
-                                                    <div class="grid grid-cols-2 gap-2">
-                                                        <input type="date" @bind="editing.StartDate" aria-label="Başlangıç tarihi" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-1.5 rounded-lg outline-none text-sm [color-scheme:dark]" />
-                                                        <input type="date" @bind="editing.EndDate" aria-label="Bitiş tarihi" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-1.5 rounded-lg outline-none text-sm [color-scheme:dark]" />
+                                                    <div class="grid grid-cols-3 gap-2">
+                                                        @PeriodInput(editing, "ed")
+                                                        <div>
+                                                            <label for="ed-qty" class="text-xs text-slate-500 mb-1 block">Planlanan (adet)</label>
+                                                            <input id="ed-qty" type="number" min="1" @bind="editing.PlannedQuantity" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm" />
+                                                        </div>
+                                                        <div>
+                                                            <label for="ed-cap" class="text-xs text-slate-500 mb-1 block">Kapasite (adet/vardiya)</label>
+                                                            <input id="ed-cap" type="number" min="0" @bind="editing.CapacityPerShift" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm" />
+                                                        </div>
                                                     </div>
                                                     <div class="flex gap-2">
                                                         <button @onclick="() => SavePlanAsync(editing)" class="flex-1 bg-green-700 hover:bg-green-600 text-white font-bold py-1.5 rounded-lg text-sm flex items-center justify-center gap-1">
@@ -183,17 +188,15 @@ else
                                                 <div class="flex items-center justify-between">
                                                     <div>
                                                         <div class="flex items-center gap-2">
-                                                            <span class="text-xs bg-slate-700 text-slate-400 px-2 py-0.5 rounded-full font-bold">@s.WeekNumber. Hafta</span>
+                                                            <span class="text-xs bg-slate-700 text-slate-400 px-2 py-0.5 rounded-full font-bold">@(s.Kind == PlanKind.Daily ? "Günlük" : $"{s.WeekNumber}. Hafta")</span>
                                                             <p class="text-sm font-bold text-slate-200">@s.ProductName</p>
                                                         </div>
                                                         <div class="flex items-center gap-3 mt-1">
+                                                            <p class="text-xs font-bold text-slate-300">@Tw.Kg(s.PlannedQuantity) adet</p>
+                                                            <p class="text-xs text-slate-500">@s.StartDate.ToString("dd.MM.yyyy")@(s.Kind == PlanKind.Weekly ? $" — {s.EndDate:dd.MM.yyyy}" : "")</p>
                                                             @if (s.CapacityPerShift > 0)
                                                             {
                                                                 <p class="text-xs text-slate-500">@Tw.Kg(s.CapacityPerShift) adet/vardiya</p>
-                                                            }
-                                                            @if (s.StartDate is { } sd && s.EndDate is { } ed)
-                                                            {
-                                                                <p class="text-xs text-slate-600">@sd.ToString("dd.MM.yyyy") — @ed.ToString("dd.MM.yyyy")</p>
                                                             }
                                                         </div>
                                                     </div>
@@ -250,16 +253,18 @@ else
                                 <div class="w-2 h-2 rounded-full @(r.IsActive ? "bg-green-400" : "bg-slate-600")"></div>
                                 <div>
                                     <p class="font-bold text-slate-200">@r.FullName</p>
-                                    <p class="text-xs text-slate-500">@r.Title — @r.Email</p>
+                                    <p class="text-xs text-slate-500">@(r.User is null ? "" : $"{r.User.RoleName} — ")@r.Email</p>
                                 </div>
                             </div>
                             <div class="flex items-center gap-3">
-                                <div class="flex gap-1">
-                                    @foreach (var l in r.LineIds.Count == 0 ? lines : lines.Where(l => r.LineIds.Contains(l.Id)))
-                                    {
-                                        <span class="text-xs border px-2 py-0.5 rounded-full" style="background-color:@(l.Color)26;color:@l.Color;border-color:@(l.Color)99">@ShortLine(l.Name)</span>
-                                    }
-                                </div>
+                                @if (r.User is null)
+                                {
+                                    <span class="text-xs font-bold text-orange-400">Bağlı kullanıcının yetkisi yok — rapor gitmez</span>
+                                }
+                                else
+                                {
+                                    <span class="text-xs font-bold text-slate-300 bg-slate-700 px-2 py-0.5 rounded-full">@r.User.ScopeText</span>
+                                }
                                 <button @onclick="() => ToggleRecipientAsync(r)" class="text-xs px-3 py-1 rounded-lg font-bold transition-all @(r.IsActive ? "bg-slate-700 hover:bg-slate-600 text-slate-300" : "bg-green-900/50 hover:bg-green-800 text-green-400")">
                                     @(r.IsActive ? "Pasif Et" : "Aktif Et")
                                 </button>
@@ -274,30 +279,32 @@ else
                 <div class="border-t border-slate-700 pt-6">
                     <h4 class="font-bold text-slate-300 mb-4 flex items-center gap-2"><NavIcon Name="plus" /> Yeni Alıcı Ekle</h4>
                     <div class="grid grid-cols-2 gap-3 mb-3">
-                        <input @bind="newRecipient.FullName" placeholder="İsim Soyisim" aria-label="İsim Soyisim" maxlength="100"
-                               class="bg-slate-800 border border-slate-600 text-white px-3 py-2.5 rounded-xl outline-none text-sm" />
-                        <input @bind="newRecipient.Email" placeholder="email@firma.com" type="email" aria-label="E-posta" maxlength="256"
-                               class="bg-slate-800 border border-slate-600 text-white px-3 py-2.5 rounded-xl outline-none text-sm" />
+                        <div>
+                            <label for="nr-user" class="text-xs text-slate-500 mb-1 block">Kullanıcı</label>
+                            <select id="nr-user" value="@newRecipient.UserId" @onchange="OnRecipientUserChanged" class="w-full bg-slate-800 border border-slate-600 text-white px-3 py-2.5 rounded-xl outline-none text-sm">
+                                <option value="@Guid.Empty">— Kullanıcı seçin —</option>
+                                @foreach (var u in recipientUsers)
+                                {
+                                    <option value="@u.Id">@u.FullName (@u.RoleName)</option>
+                                }
+                            </select>
+                        </div>
+                        <div>
+                            <label for="nr-mail" class="text-xs text-slate-500 mb-1 block">E-posta (kurumsal veya kişisel)</label>
+                            <input id="nr-mail" @bind="newRecipient.Email" placeholder="ad@example.com" type="email" maxlength="256"
+                                   class="w-full bg-slate-800 border border-slate-600 text-white px-3 py-2.5 rounded-xl outline-none text-sm" />
+                        </div>
                     </div>
-                    <div class="mb-3">
-                        <select @bind="newRecipient.Title" aria-label="Görev" class="w-full bg-slate-800 border border-slate-600 text-white px-3 py-2.5 rounded-xl outline-none text-sm">
-                            <option value="">— Görev seçin —</option>
-                            @foreach (var title in Titles)
-                            {
-                                <option value="@title">@title</option>
-                            }
-                        </select>
-                    </div>
-                    <div class="flex items-center gap-4 mb-4">
-                        <p class="text-xs text-slate-500">Hangi hatları alsın:</p>
-                        @foreach (var line in lines)
+                    <p class="text-xs text-slate-400 mb-4">
+                        @if (recipientUsers.FirstOrDefault(u => u.Id == newRecipient.UserId) is { } chosen)
                         {
-                            <label class="flex items-center gap-2 cursor-pointer">
-                                <input type="checkbox" checked="@newRecipient.LineIds.Contains(line.Id)" @onchange="e => ToggleLine(line.Id, (bool)e.Value!)" class="w-4 h-4 rounded" />
-                                <span class="text-sm font-bold" style="color:@line.Color">@line.Name</span>
-                            </label>
+                            <text>Bu adrese gidecek raporun kapsamı: <strong class="text-slate-200">@chosen.ScopeText</strong></text>
                         }
-                    </div>
+                        else
+                        {
+                            <text>Rapor, seçilen kullanıcının rolüne ve erişim alanına göre hazırlanır.</text>
+                        }
+                    </p>
                     <button @onclick="AddRecipientAsync" disabled="@busy" class="w-full py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-black rounded-xl transition-all disabled:opacity-50">
                         @(busy ? "Ekleniyor..." : "✓ Alıcı Ekle")
                     </button>
@@ -324,8 +331,6 @@ else
 <Toast @ref="toast" />
 
 @code {
-    private static readonly string[] Titles = ["Fabrika Müdürü", "Üretim Müdürü", "Enerji Müdürü", "Hat Amiri", "Mühendis", "Diğer"];
-
     private string tab = "hedefler";
     private bool loading = true;
     private bool busy;
@@ -343,6 +348,7 @@ else
     private DateOnly? planFrom;
     private DateOnly? planTo;
     private RecipientEditModel newRecipient = new();
+    private IReadOnlyList<RecipientUser> recipientUsers = [];
     private string? confirmText;
     private Func<Task>? confirmAction;
     private Toast toast = default!;
@@ -352,8 +358,9 @@ else
         month = new DateOnly(Clock.Today.Year, Clock.Today.Month, 1);
         lines = await Settings.GetLinesAsync();
         await LoadTargetsAsync();
-        plan = await Settings.GetPlanAsync();
+        plan = await Settings.GetPlanAsync(month.Year, month.Month);
         recipients = await Settings.GetRecipientsAsync();
+        recipientUsers = await Settings.GetRecipientUsersAsync();
         loading = false;
     }
 
@@ -385,13 +392,57 @@ else
     private void ToggleAdd()
     {
         adding = !adding;
-        newPlan = new PlanEditModel { LineId = lines.FirstOrDefault()?.Id ?? 0 };
+        newPlan = new PlanEditModel { LineId = lines.FirstOrDefault()?.Id ?? 0, Year = month.Year, Month = month.Month, Day = Clock.Today };
     }
 
     private void StartEdit(PlanItem s) => editing = new PlanEditModel
     {
-        Id = s.Id, LineId = s.LineId, WeekNumber = s.WeekNumber, ProductName = s.ProductName,
-        CapacityPerShift = s.CapacityPerShift, StartDate = s.StartDate, EndDate = s.EndDate
+        Id = s.Id, LineId = s.LineId, Kind = s.Kind, Year = s.StartDate.Year, Month = s.StartDate.Month, WeekNumber = s.WeekNumber,
+        Day = s.StartDate, ProductName = s.ProductName, PlannedQuantity = s.PlannedQuantity, CapacityPerShift = s.CapacityPerShift
+    };
+
+    /// <summary>Hafta listesi (haftalık) ya da tarih (günlük); ekleme ve düzenleme formu ortak kullanır.</summary>
+    private RenderFragment PeriodInput(PlanEditModel model, string id) => __builder =>
+    {
+        <div>
+            @if (model.Kind == PlanKind.Weekly)
+            {
+                <label for="@id-week" class="text-xs text-slate-500 mb-1 block">Hafta</label>
+                <select id="@id-week" @bind="model.WeekNumber" class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm">
+                    @for (var w = 1; w <= 4; w++)
+                    {
+                        var (from, to) = ProductionPlanItem.WeekRange(model.Year, model.Month, w);
+                        <option value="@w">@w. Hafta (@from.ToString("dd.MM") — @to.ToString("dd.MM"))</option>
+                    }
+                </select>
+            }
+            else
+            {
+                <label for="@id-day" class="text-xs text-slate-500 mb-1 block">Gün</label>
+                <input id="@id-day" type="date" @bind="model.Day" min="@month.ToString("yyyy-MM-dd")" max="@month.AddMonths(1).AddDays(-1).ToString("yyyy-MM-dd")"
+                       class="w-full bg-slate-700 border border-slate-600 text-white px-3 py-2 rounded-lg outline-none text-sm [color-scheme:dark]" />
+            }
+        </div>
+    };
+
+    private int? SavedTarget(int lineId) => targets.FirstOrDefault(t => t.LineId == lineId)?.TargetQuantity;
+
+    private long Planned(int lineId) => plan.Where(p => p.LineId == lineId).Sum(p => (long)p.PlannedQuantity);
+
+    private string RemainingText(int lineId) => SavedTarget(lineId) is { } target and > 0
+        ? $"Hedeften kalan: {(target - Planned(lineId)).ToString("N0", ProductionLabels.Tr)} adet"
+        : "Aylık hedef girilmemiş";
+
+    /// <summary>Hedef kutusunun altındaki satır: plan hedefle uyuşuyor mu?</summary>
+    private RenderFragment PlanStatus(LineTarget t) => __builder =>
+    {
+        if (t.TargetQuantity is { } target && target > 0)
+        {
+            var planned = Planned(t.LineId);
+            <p class="text-xs mt-2 @(planned == target ? "text-green-400 font-bold" : "text-slate-400")">
+                @(planned == target ? "✓ Plan hedefle uyuşuyor" : $"Planlanan {planned.ToString("N0", ProductionLabels.Tr)} · {RemainingText(t.LineId)}")
+            </p>
+        }
     };
 
     private async Task SavePlanAsync(PlanEditModel model)
@@ -402,7 +453,7 @@ else
         if (!result.Succeeded) return;
         if (isNew) adding = false;
         else editing = null;
-        plan = await Settings.GetPlanAsync();
+        plan = await Settings.GetPlanAsync(month.Year, month.Month);
     }
 
     private void AskDeletePlan(PlanItem s)
@@ -411,7 +462,7 @@ else
         confirmAction = async () =>
         {
             Notify(await Settings.DeletePlanItemAsync(s.Id), "Silindi");
-            plan = await Settings.GetPlanAsync();
+            plan = await Settings.GetPlanAsync(month.Year, month.Month);
         };
     }
 
@@ -450,32 +501,15 @@ else
         }
     }
 
-    private void ToggleLine(int lineId, bool selected)
+    private void OnRecipientUserChanged(ChangeEventArgs e)
     {
-        if (selected) newRecipient.LineIds.Add(lineId);
-        else newRecipient.LineIds.Remove(lineId);
+        newRecipient.UserId = Guid.TryParse(e.Value?.ToString(), out var id) ? id : Guid.Empty;
+        var user = recipientUsers.FirstOrDefault(u => u.Id == newRecipient.UserId);
+        if (string.IsNullOrWhiteSpace(newRecipient.Email)) newRecipient.Email = user?.Email ?? "";
     }
 
     private async Task AddRecipientAsync()
     {
-        if (string.IsNullOrWhiteSpace(newRecipient.FullName) || string.IsNullOrWhiteSpace(newRecipient.Email))
-        {
-            toast.Show("İsim ve email zorunlu", isError: true);
-            return;
-        }
-
-        if (newRecipient.LineIds.Count == 0)
-        {
-            toast.Show("En az bir hat seçin", isError: true);
-            return;
-        }
-
-        if (!new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(newRecipient.Email))
-        {
-            toast.Show("Geçerli bir e-posta girin.", isError: true);
-            return;
-        }
-
         busy = true;
         var result = await Settings.SaveRecipientAsync(newRecipient);
         busy = false;
@@ -514,9 +548,6 @@ else
         CancelConfirm();
         if (action is not null) await action();
     }
-
-    /// <summary>"A Hattı" → "A" (alıcı satırındaki küçük hat etiketi).</summary>
-    private static string ShortLine(string name) => name.Replace(" Hattı", "", StringComparison.OrdinalIgnoreCase);
 
     private void Notify(Mes.Application.Common.OperationResult result, string ok) =>
         toast.Show(result.Succeeded ? ok : string.Join(" ", result.Errors), !result.Succeeded);

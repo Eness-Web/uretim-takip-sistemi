@@ -23,6 +23,9 @@ public sealed record MachineStartItem(long Id, string ProductName, DateTime Star
 
 public sealed record ClosingItem(long Id, string ProductName, int Good, int Scrap, CountUnit Unit, DateTime CreatedAtLocal, string OperatorName, bool CanEdit);
 
+/// <summary>Yeni bitmiş, başlatılmış ama kapanışı girilmemiş vardiya: kapanışı <see cref="Until"/> saatine kadar girilebilir.</summary>
+public sealed record LateClosingInfo(ShiftInfo Shift, string ProductName, CountUnit Unit, int? CapacityPerShift, DateTime Until);
+
 /// <summary>Bir makinenin o anki vardiyadaki tüm bilgisi: operatör ana ekranı bundan çizilir.</summary>
 public sealed record OperatorPanel(
     int MachineId,
@@ -44,7 +47,8 @@ public sealed record OperatorPanel(
     IReadOnlyList<ProductOption> Products,
     IReadOnlyList<ReasonOption> Reasons,
     IReadOnlyList<ShiftOption> Shifts,
-    IReadOnlyList<PersonOption> Personnel);
+    IReadOnlyList<PersonOption> Personnel,
+    LateClosingInfo? LateClosing);
 
 public enum HistoryKind
 {
@@ -191,7 +195,7 @@ public sealed record MachineReportRow(
 
 public sealed record LineReport(
     int LineId, string Name, string Color, LineKpi Kpi, double? Efficiency, IReadOnlyList<DayPoint> Days,
-    IReadOnlyList<ProductTotal> Products, IReadOnlyList<MachineReportRow> Machines);
+    IReadOnlyList<ProductTotal> Products, IReadOnlyList<MachineReportRow> Machines, IReadOnlyList<ReasonTotal> Reasons);
 
 /// <summary>Rapor filtresi: aynı addaki makineler (ör. her hattın "Makine 1"i) birlikte seçilir.</summary>
 public sealed record MachineNameCount(string Name, int Count);
@@ -211,8 +215,8 @@ public sealed record ProductionReport(
 public sealed record LineTarget(int LineId, string LineName, string Color, int? TargetQuantity);
 
 public sealed record PlanItem(
-    int Id, int LineId, string LineName, string Color, int WeekNumber, string ProductName, int CapacityPerShift,
-    DateOnly? StartDate, DateOnly? EndDate);
+    int Id, int LineId, string LineName, string Color, PlanKind Kind, int WeekNumber, string ProductName, int PlannedQuantity,
+    int CapacityPerShift, DateOnly StartDate, DateOnly EndDate);
 
 /// <summary>Üretim planı satırı ekleme/düzenleme. Id boşsa yeni satır.</summary>
 public sealed class PlanEditModel
@@ -222,8 +226,20 @@ public sealed class PlanEditModel
     [Range(1, int.MaxValue, ErrorMessage = "Hat seçin.")]
     public int LineId { get; set; }
 
+    public PlanKind Kind { get; set; } = PlanKind.Weekly;
+
+    /// <summary>Haftalık satır için: planın ayı ve haftası.</summary>
+    public int Year { get; set; }
+    public int Month { get; set; }
+
     [Range(1, 4, ErrorMessage = "Hafta 1 ile 4 arasında olmalı.")]
     public int WeekNumber { get; set; } = 1;
+
+    /// <summary>Günlük satır için: planlanan gün.</summary>
+    public DateOnly? Day { get; set; }
+
+    [Range(1, 100_000_000, ErrorMessage = "Planlanan miktar 1 ile 100.000.000 arasında olmalı.")]
+    public int? PlannedQuantity { get; set; }
 
     [Required(ErrorMessage = "Ürün adı zorunlu")]
     [StringLength(100)]
@@ -231,36 +247,29 @@ public sealed class PlanEditModel
 
     [Range(0, 100_000_000, ErrorMessage = "Kapasite 0 ile 100.000.000 arasında olmalı.")]
     public int CapacityPerShift { get; set; }
-
-    public DateOnly? StartDate { get; set; }
-    public DateOnly? EndDate { get; set; }
 }
 
+/// <param name="User">Bağlı kullanıcının bugünkü rolü ve alanı. Null ise bu adrese rapor gitmez (kullanıcı yok, pasif ya da yetkisi alınmış).</param>
 public sealed record RecipientItem(
-    int Id, string FullName, string Email, string? Title, bool ReceivesWeekly, bool ReceivesMonthly, bool IsActive,
-    IReadOnlyList<int> LineIds);
+    int Id, string FullName, string Email, bool ReceivesWeekly, bool ReceivesMonthly, bool IsActive, RecipientUser? User);
+
+/// <summary>Rapor alabilecek kullanıcı: reports.view yetkisi ve en az bir erişim alanı olan.</summary>
+public sealed record RecipientUser(Guid Id, string FullName, string RoleName, string? Email, string ScopeText);
 
 public sealed class RecipientEditModel
 {
     public int? Id { get; set; }
 
-    [Required(ErrorMessage = "Ad soyad gerekli.")]
-    [StringLength(100)]
-    public string FullName { get; set; } = string.Empty;
+    /// <summary>Raporu kimin yetkisiyle alacağı.</summary>
+    public Guid UserId { get; set; }
 
     [Required(ErrorMessage = "E-posta gerekli.")]
     [EmailAddress(ErrorMessage = "Geçerli bir e-posta girin.")]
     [StringLength(256)]
     public string Email { get; set; } = string.Empty;
 
-    [StringLength(100)]
-    public string? Title { get; set; }
-
     public bool ReceivesWeekly { get; set; } = true;
     public bool ReceivesMonthly { get; set; } = true;
-
-    /// <summary>Boşsa tüm hatlar.</summary>
-    public HashSet<int> LineIds { get; set; } = [];
 }
 
 public sealed record DispatchItem(DateTime SentAtLocal, ReportPeriodType Type, DateOnly PeriodStart, int RecipientCount, bool IsManual);

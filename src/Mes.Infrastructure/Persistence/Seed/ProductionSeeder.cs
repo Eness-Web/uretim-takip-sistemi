@@ -43,7 +43,6 @@ internal sealed class ProductionSeeder
         await SeedMasterDataAsync();
         await EnsureMachineLayoutAsync();
         await SeedCapacitiesAsync();
-        await SeedRecipientsAsync();
         await SeedTanksAsync();
     }
 
@@ -52,6 +51,7 @@ internal sealed class ProductionSeeder
     {
         await SeedTargetsAsync();
         await SeedPlanAsync();
+        await SeedRecipientsAsync();
         await SeedHistoryAsync(machineAccounts);
     }
 
@@ -186,14 +186,11 @@ internal sealed class ProductionSeeder
 
     private async Task SeedRecipientsAsync()
     {
-        if (!await _db.ReportRecipients.AnyAsync())
+        // Örnek alıcı, örnek direktör hesabına bağlanır: raporu onun yetkisi kadar görür.
+        var director = await _db.Users.FirstOrDefaultAsync(u => u.UserName == "direktor");
+        if (director is not null && !await _db.ReportRecipients.AnyAsync())
         {
-            _db.ReportRecipients.Add(new ReportRecipient
-            {
-                FullName = "Örnek Fabrika Müdürü",
-                Email = "rapor@example.com",
-                Title = "Fabrika Müdürü"
-            });
+            _db.ReportRecipients.Add(new ReportRecipient { UserId = director.Id, FullName = director.FullName, Email = "rapor@example.com" });
             await _db.SaveChangesAsync();
         }
     }
@@ -258,7 +255,7 @@ internal sealed class ProductionSeeder
         await _db.SaveChangesAsync();
     }
 
-    /// <summary>Örnek aylık üretim planı (hiç plan yoksa): her hattın ürünleri hafta hafta.</summary>
+    /// <summary>Örnek aylık üretim planı (hiç plan yoksa): her hattın hedefi ürünlerine hafta hafta bölünür.</summary>
     private async Task SeedPlanAsync()
     {
         if (await _db.PlanItems.AnyAsync())
@@ -268,20 +265,23 @@ internal sealed class ProductionSeeder
 
         var monthStart = new DateOnly(_clock.Today.Year, _clock.Today.Month, 1);
         var products = await _db.Products.OrderBy(p => p.Code).ToListAsync();
-        foreach (var line in products.GroupBy(p => p.LineId))
+        var targets = await _db.MonthlyTargets.Where(t => t.Year == monthStart.Year && t.Month == monthStart.Month)
+            .ToDictionaryAsync(t => t.LineId, t => t.TargetQuantity);
+        foreach (var line in products.GroupBy(p => p.LineId).Where(g => targets.GetValueOrDefault(g.Key) >= g.Count()))
         {
             var week = 1;
             foreach (var product in line)
             {
-                var start = monthStart.AddDays((week - 1) * 7);
+                var (start, end) = ProductionPlanItem.WeekRange(monthStart.Year, monthStart.Month, week);
                 _db.PlanItems.Add(new ProductionPlanItem
                 {
                     LineId = product.LineId,
                     WeekNumber = week,
                     ProductName = product.Name,
+                    PlannedQuantity = targets[line.Key] / line.Count(),
                     CapacityPerShift = product.IdealRatePerHour * 8,
                     StartDate = start,
-                    EndDate = start.AddDays(6)
+                    EndDate = end
                 });
                 week = week % 4 + 1;
             }

@@ -67,14 +67,18 @@ public interface IProductionSettingsService
 
     Task<OperationResult> SaveTargetsAsync(int year, int month, IReadOnlyDictionary<int, int?> targets);
 
-    Task<IReadOnlyList<PlanItem>> GetPlanAsync();
+    /// <summary>Verilen ayın plan satırları.</summary>
+    Task<IReadOnlyList<PlanItem>> GetPlanAsync(int year, int month);
 
-    /// <summary>Id boşsa ekler, doluysa günceller.</summary>
+    /// <summary>Id boşsa ekler, doluysa günceller. Hattın ay toplamı aylık hedefi aşarsa kabul etmez.</summary>
     Task<OperationResult> SavePlanItemAsync(PlanEditModel model);
 
     Task<OperationResult> DeletePlanItemAsync(int id);
 
     Task<IReadOnlyList<RecipientItem>> GetRecipientsAsync();
+
+    /// <summary>Alıcı yapılabilecek kullanıcılar (rapor yetkisi ve erişim alanı olanlar).</summary>
+    Task<IReadOnlyList<RecipientUser>> GetRecipientUsersAsync();
 
     Task<OperationResult> SaveRecipientAsync(RecipientEditModel model);
 

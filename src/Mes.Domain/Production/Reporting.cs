@@ -32,25 +32,23 @@ public sealed record ReportPeriod(ReportPeriodType Type, DateOnly Start, DateOnl
     public ReportPeriod Next() => Of(Type, End.AddDays(1));
 }
 
-/// <summary>Raporları alacak kişi. Sistem kullanıcısı olmak zorunda değil (ör. dışarıdan bir yönetici).</summary>
+/// <summary>
+/// Rapor e-postasının gideceği adres (kurumsal veya kişisel). Bir sistem kullanıcısına bağlıdır:
+/// rapora o kullanıcının rolü ve erişim alanı karar verir (ör. A Hattı mühendisi sadece A Hattı'nı alır).
+/// </summary>
 public class ReportRecipient
 {
     public int Id { get; set; }
+
+    /// <summary>Bağlı kullanıcı. Boşsa (eski kayıt) rapor gönderilmez.</summary>
+    public Guid? UserId { get; set; }
+
+    /// <summary>Kaydedildiği andaki ad; ekranda ve e-postada kullanıcının güncel adı kullanılır.</summary>
     public string FullName { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
-    public string? Title { get; set; }
     public bool ReceivesWeekly { get; set; } = true;
     public bool ReceivesMonthly { get; set; } = true;
     public bool IsActive { get; set; } = true;
-
-    /// <summary>Hangi hatların raporunu alır; boşsa tüm hatlar.</summary>
-    public List<ReportRecipientLine> Lines { get; set; } = [];
-}
-
-public class ReportRecipientLine
-{
-    public int RecipientId { get; set; }
-    public int LineId { get; set; }
 }
 
 /// <summary>Gönderilmiş rapor. (Tür, Dönem başı) benzersizdir: zamanlayıcı aynı raporu iki kez göndermez.</summary>

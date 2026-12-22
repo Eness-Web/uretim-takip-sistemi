@@ -18,6 +18,7 @@ namespace Mes.Infrastructure.Production;
 /// - Bir makine bir vardiyada bir kez başlatılır (Start) ve bir kez kapatılır (Kapanış / üretim sonu).
 /// - Duruş vardiyada birden çok kez açılabilir; aynı anda tek açık duruş olur. Kapatırken arıza sebebi ve çözüm zorunlu.
 /// - Kapanış için makine bu vardiyada başlatılmış olmalı ve açık duruşu olmamalı.
+/// - Biten vardiyanın kapanışı 1 saat daha girilebilir ve düzeltilebilir (ShiftSchedule.LateClosing); start ve duruş sadece çalışan vardiyaya yazılır.
 /// - Operatör kayıtları sadece DÜZELTİR (içinde bulunduğu vardiyada); bitmiş vardiyayı production.edit-past (hat mühendisi),
 ///   iptal (silme) sadece production.delete (sistem yöneticisi) yapar.
 /// </summary>
@@ -134,7 +135,28 @@ internal sealed class OperatorService : IOperatorService
                 && d.ShiftId != shift.Id && !d.IsCancelled), todayClosings,
             downtimeMinutes, capacityPerShift, efficiency, products, reasons,
             await db.Shifts.AsNoTracking().OrderBy(s => s.SortOrder).Select(s => new ShiftOption(s.Id, s.Name, s.Start, s.End)).ToListAsync(),
-            await db.Personnel.AsNoTracking().Where(p => p.IsActive).OrderBy(p => p.FullName).Select(p => new PersonOption(p.Id, p.FullName)).ToListAsync());
+            await db.Personnel.AsNoTracking().Where(p => p.IsActive).OrderBy(p => p.FullName).Select(p => new PersonOption(p.Id, p.FullName)).ToListAsync(),
+            await GetLateClosingAsync(db, machine, capacities));
+    }
+
+    /// <summary>Son 1 saatte biten vardiyada makine başlatılmış ama kapatılmamışsa o vardiya.</summary>
+    private async Task<LateClosingInfo?> GetLateClosingAsync(MesDbContext db, Machine machine, Dictionary<int, MachineCapacity> capacities)
+    {
+        if (await GetJustEndedShiftAsync(db) is not { } ended) return null;
+        var (shift, date) = ended;
+
+        var start = await db.MachineStarts.AsNoTracking().Include(s => s.Product)
+            .FirstOrDefaultAsync(s => s.MachineId == machine.Id && s.ProductionDate == date && s.ShiftId == shift.Id && !s.IsCancelled);
+        if (start is null || await db.ProductionRecords.AnyAsync(r =>
+                r.MachineId == machine.Id && r.ProductionDate == date && r.ShiftId == shift.Id && !r.IsCancelled))
+        {
+            return null;
+        }
+
+        var capacity = capacities.GetValueOrDefault(start.ProductId);
+        return new LateClosingInfo(new ShiftInfo(shift.Id, shift.Name, shift.Start, shift.End, date), start.Product.Name,
+            capacity?.Unit ?? DefaultUnit(machine.Type), capacity?.CapacityPerShift,
+            ShiftSchedule.StartOf(shift, date).AddMinutes(shift.DurationMinutes) + ShiftSchedule.LateClosing);
     }
 
     public async Task<OperationResult> StartMachineAsync(MachineStartModel model)
@@ -275,15 +297,24 @@ internal sealed class OperatorService : IOperatorService
 
         var current = await GetCurrentShiftAsync(db);
         if (current is null) return OperationResult.Fail("Şu an tanımlı bir vardiya yok.");
-        var (shift, date) = current.Value;
+        // Yeni biten vardiya seçildiyse kayıt ona yazılır (1 saat ek süre).
+        var ended = await GetJustEndedShiftAsync(db);
+        var isLate = ended is { } e && e.Shift.Id == model.ShiftId;
+        var (shift, date) = isLate ? ended!.Value : current.Value;
         var (person, choiceError) = await CheckChoiceAsync(db, shift, model);
         if (person is null) return OperationResult.Fail(choiceError!);
 
         var start = await db.MachineStarts.Include(s => s.Product)
             .FirstOrDefaultAsync(s => s.MachineId == machine.Id && s.ProductionDate == date && s.ShiftId == shift.Id && !s.IsCancelled);
-        if (start is null) return OperationResult.Fail("Makine bu vardiyada başlatılmamış. Önce Start kaydı girin.");
+        if (start is null)
+        {
+            return OperationResult.Fail(isLate
+                ? $"{shift.Name} vardiyasında bu makine başlatılmamış; kapanış girilemez."
+                : "Makine bu vardiyada başlatılmamış. Önce Start kaydı girin.");
+        }
 
-        if (await db.DowntimeRecords.AnyAsync(d => d.MachineId == machine.Id && d.EndedAtUtc == null && !d.IsCancelled))
+        // Geç kapanışta süren duruş engel değil: duruş yeni vardiyada devam ediyor olabilir.
+        if (!isLate && await db.DowntimeRecords.AnyAsync(d => d.MachineId == machine.Id && d.EndedAtUtc == null && !d.IsCancelled))
         {
             return OperationResult.Fail("Açık duruş var. Kapanıştan önce duruşu bitirin.");
         }
@@ -314,7 +345,7 @@ internal sealed class OperatorService : IOperatorService
         await db.SaveChangesAsync();
 
         await CompletedAsync(actor, AuditAction.ShiftClosed, "ProductionRecord", record.Id,
-            new { Machine = machine.Name, Operator = person.FullName, Product = start.Product.Code, Net = record.GoodQuantity, Scrap = record.ScrapQuantity, Unit = record.Unit, Shift = shift.Name, Date = date });
+            new { Machine = machine.Name, Operator = person.FullName, Product = start.Product.Code, Net = record.GoodQuantity, Scrap = record.ScrapQuantity, Unit = record.Unit, Shift = shift.Name, Date = date, Late = isLate });
         return OperationResult.Ok();
     }
 
@@ -487,8 +518,9 @@ internal sealed class OperatorService : IOperatorService
         var canDelete = await _guard.HasAsync(actor, PermissionKeys.ProductionDelete);
         var canEditPast = canDelete || await _guard.HasAsync(actor, PermissionKeys.ProductionEditPast);
         var current = await GetCurrentShiftAsync(db);
-        bool Editable(DateOnly date, int shiftId, bool cancelled) =>
-            !cancelled && (canEditPast || current is { } c && c.ProductionDate == date && c.Shift.Id == shiftId);
+        var ended = await GetJustEndedShiftAsync(db);
+        bool Editable(DateOnly date, int shiftId, bool cancelled, bool isClosing = false) =>
+            !cancelled && (canEditPast || IsShift(current, date, shiftId) || isClosing && IsShift(ended, date, shiftId));
 
         var from = _clock.Today.AddDays(-Math.Clamp(days, 1, 31));
         var now = _clock.UtcNow;
@@ -510,7 +542,7 @@ internal sealed class OperatorService : IOperatorService
             Editable(d.ProductionDate, d.ShiftId, d.IsCancelled), canDelete && !d.IsCancelled)));
         entries.AddRange(closings.Select(r => new HistoryEntry(r.Id, HistoryKind.Closing, _clock.ToLocal(r.CreatedAtUtc), shifts[r.ShiftId],
             r.Product.Name, $"Net {r.GoodQuantity:N0} · Fire {r.ScrapQuantity:N0} ({UnitName(r.Unit)})", r.OperatorName, r.IsCancelled,
-            Editable(r.ProductionDate, r.ShiftId, r.IsCancelled), canDelete && !r.IsCancelled)));
+            Editable(r.ProductionDate, r.ShiftId, r.IsCancelled, isClosing: true), canDelete && !r.IsCancelled)));
 
         return entries.OrderByDescending(e => e.AtLocal).ToList();
     }
@@ -576,9 +608,12 @@ internal sealed class OperatorService : IOperatorService
     {
         if (!await InScopeAsync(target.Machine)) return false;
         if (await _guard.HasAsync(actor, PermissionKeys.ProductionEditPast) || await _guard.HasAsync(actor, PermissionKeys.ProductionDelete)) return true;
-        var current = await GetCurrentShiftAsync(db);
-        return current is { } c && c.ProductionDate == target.ProductionDate && c.Shift.Id == target.ShiftId;
+        if (IsShift(await GetCurrentShiftAsync(db), target.ProductionDate, target.ShiftId)) return true;
+        return target.Closing is not null && IsShift(await GetJustEndedShiftAsync(db), target.ProductionDate, target.ShiftId);
     }
+
+    private static bool IsShift((Shift Shift, DateOnly ProductionDate)? shift, DateOnly date, int shiftId) =>
+        shift is { } s && s.ProductionDate == date && s.Shift.Id == shiftId;
 
     private async Task<bool> InScopeAsync(Machine machine) =>
         (await _access.GetCurrentAsync()).CanSeeMachine(machine.Id, machine.LineId);
@@ -601,6 +636,12 @@ internal sealed class OperatorService : IOperatorService
     {
         var shifts = await db.Shifts.AsNoTracking().ToListAsync();
         return ShiftSchedule.Current(shifts, _clock.LocalNow);
+    }
+
+    private async Task<(Shift Shift, DateOnly ProductionDate)?> GetJustEndedShiftAsync(MesDbContext db)
+    {
+        var shifts = await db.Shifts.AsNoTracking().ToListAsync();
+        return ShiftSchedule.JustEnded(shifts, _clock.LocalNow);
     }
 
     /// <summary>Başarılı her işlemden sonra: denetim kaydını yazar ve açık panolara haber verir.</summary>

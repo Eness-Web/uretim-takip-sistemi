@@ -51,17 +51,43 @@ public class Tank
 }
 
 /// <summary>Aylık üretim planı satırı: hangi hatta, ayın kaçıncı haftasında, hangi ürün (vardiya kapasitesi ve tarih aralığı isteğe bağlı).</summary>
+public enum PlanKind
+{
+    Weekly,
+    Daily
+}
+
+/// <summary>
+/// Üretim planı satırı: bir hattın bir haftada ya da bir günde üreteceği miktar.
+/// Kural: hattın o aydaki satırlarının toplamı (haftalık + günlük) aylık hedefi aşamaz.
+/// </summary>
 public class ProductionPlanItem
 {
     public int Id { get; set; }
     public int LineId { get; set; }
     public ProductionLine Line { get; set; } = null!;
 
-    /// <summary>1-4 arası hafta.</summary>
+    public PlanKind Kind { get; set; }
+
+    /// <summary>Ayın 1-4 arası haftası (günlük satırda o günün haftası).</summary>
     public int WeekNumber { get; set; }
+
+    /// <summary>Bu hafta/gün için planlanan üretim (adet).</summary>
+    public int PlannedQuantity { get; set; }
 
     public string ProductName { get; set; } = string.Empty;
     public int CapacityPerShift { get; set; }
-    public DateOnly? StartDate { get; set; }
-    public DateOnly? EndDate { get; set; }
+
+    /// <summary>Haftalıkta haftanın ilk/son günü; günlükte ikisi de o gün. Satırın ayı buradan bellidir.</summary>
+    public DateOnly StartDate { get; set; }
+    public DateOnly EndDate { get; set; }
+
+    /// <summary>Ay 4 haftaya bölünür: 1-7, 8-14, 15-21 ve 22-ay sonu.</summary>
+    public static (DateOnly Start, DateOnly End) WeekRange(int year, int month, int week)
+    {
+        var start = new DateOnly(year, month, (week - 1) * 7 + 1);
+        return (start, week == 4 ? new DateOnly(year, month, DateTime.DaysInMonth(year, month)) : start.AddDays(6));
+    }
+
+    public static int WeekOf(DateOnly day) => Math.Min((day.Day - 1) / 7 + 1, 4);
 }

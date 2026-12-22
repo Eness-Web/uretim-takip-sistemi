@@ -11,6 +11,17 @@ public static class ShiftSchedule
         return shift is null ? null : (shift, shift.ProductionDateOf(local));
     }
 
+    /// <summary>Biten vardiyanın kapanışı, bitişinden sonra bu süre boyunca hâlâ girilebilir.</summary>
+    public static readonly TimeSpan LateClosing = TimeSpan.FromHours(1);
+
+    /// <summary>Son <see cref="LateClosing"/> içinde bitmiş vardiya (geç kapanış için). Yoksa null.</summary>
+    public static (Shift Shift, DateOnly ProductionDate)? JustEnded(IReadOnlyCollection<Shift> shifts, DateTime local)
+    {
+        var before = Current(shifts, local - LateClosing);
+        var now = Current(shifts, local);
+        return before is { } b && (now is null || now.Value.Shift.Id != b.Shift.Id) ? b : null;
+    }
+
     /// <summary>Vardiyanın o üretim günündeki yerel başlangıç zamanı.</summary>
     public static DateTime StartOf(Shift shift, DateOnly productionDate) => productionDate.ToDateTime(shift.Start);
 

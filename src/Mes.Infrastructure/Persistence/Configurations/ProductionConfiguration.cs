@@ -137,6 +137,7 @@ internal class ProductionPlanItemConfiguration : IEntityTypeConfiguration<Produc
         b.ToTable("ProductionPlanItems");
         b.Property(x => x.ProductName).HasMaxLength(100).IsRequired();
         b.HasOne(x => x.Line).WithMany().HasForeignKey(x => x.LineId).OnDelete(DeleteBehavior.Restrict);
+        b.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
         b.HasIndex(x => new { x.LineId, x.WeekNumber });
     }
 }
@@ -177,19 +178,8 @@ internal class ReportRecipientConfiguration : IEntityTypeConfiguration<ReportRec
         b.ToTable("ReportRecipients");
         b.Property(x => x.FullName).HasMaxLength(100).IsRequired();
         b.Property(x => x.Email).HasMaxLength(256).IsRequired();
-        b.Property(x => x.Title).HasMaxLength(100);
         b.HasIndex(x => x.Email).IsUnique();
-        b.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.RecipientId).OnDelete(DeleteBehavior.Cascade);
-    }
-}
-
-internal class ReportRecipientLineConfiguration : IEntityTypeConfiguration<ReportRecipientLine>
-{
-    public void Configure(EntityTypeBuilder<ReportRecipientLine> b)
-    {
-        b.ToTable("ReportRecipientLines");
-        b.HasKey(x => new { x.RecipientId, x.LineId });
-        b.HasOne<ProductionLine>().WithMany().HasForeignKey(x => x.LineId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<Mes.Infrastructure.Identity.AppUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

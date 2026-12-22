@@ -29,7 +29,8 @@ internal sealed class FakeUserAccess : IUserAccessService
     public AccessScope Scope { get; set; } = AccessScope.PlantWide;
 
     public Task<AccessScope> GetCurrentAsync() => Task.FromResult(Scope);
-    public Task<AccessScope> GetAsync(Guid userId) => Task.FromResult(Scope);
+    public Dictionary<Guid, AccessScope> ByUser { get; } = [];
+    public Task<AccessScope> GetAsync(Guid userId) => Task.FromResult(ByUser.GetValueOrDefault(userId, Scope));
     public Task<UserAccessModel> GetModelAsync(Guid userId) => Task.FromResult(new UserAccessModel());
     public Task<OperationResult> SaveAsync(Guid userId, UserAccessModel model) => Task.FromResult(OperationResult.Ok());
 }
@@ -38,8 +39,12 @@ internal sealed class FakeEmailSender : IEmailSender
 {
     public List<EmailMessage> Sent { get; } = [];
 
+    /// <summary>Bu adrese gönderim hata verir.</summary>
+    public string? FailFor { get; set; }
+
     public Task SendAsync(EmailMessage message, CancellationToken ct = default)
     {
+        if (message.To.Contains(FailFor)) throw new System.Net.Mail.SmtpException("test");
         Sent.Add(message);
         return Task.CompletedTask;
     }
@@ -127,6 +132,12 @@ internal sealed class ProductionTestBed
     public OperatorService OperatorWith(params string[] permissionKeys) =>
         new(Db, new PermissionGuard(new OnlyPermissions(permissionKeys), new FakeCurrentUser(OperatorId)), Clock, Audit(), Access, Notifier);
 
+    public ProductionSettingsService Settings() => new(Db, Guard(), Audit(), Clock);
+
+    /// <summary>Sadece verilen yetkilere sahip kullanıcıyla tank servisi.</summary>
+    public TankService TanksWith(params string[] permissionKeys) =>
+        new(Db, new PermissionGuard(new OnlyPermissions(permissionKeys), new FakeCurrentUser(OperatorId)), Audit(), Clock);
+
     public PersonnelService Personnel() => new(Db, Guard(), Audit());
 
     public ProductionDashboardService Dashboard() => new(Db, Guard(), Clock, new ProductionStats(Clock), Access);
@@ -136,7 +147,7 @@ internal sealed class ProductionTestBed
     public ProductionReportBuilder ReportBuilder() => new(new ProductionStats(Clock));
 
     public ReportMailer Mailer() => new(Db, ReportBuilder(),
-        new ReportEmailBuilder(Options.Create(new ReportOptions())), Email, Audit(), Clock, Guard(), NullLogger<ReportMailer>.Instance);
+        new ReportEmailBuilder(Options.Create(new ReportOptions())), Email, Audit(), Clock, Guard(), Permissions, Access, NullLogger<ReportMailer>.Instance);
 }
 
 /// <summary>Sadece verilen yetkilere sahip sahte kullanıcı.</summary>

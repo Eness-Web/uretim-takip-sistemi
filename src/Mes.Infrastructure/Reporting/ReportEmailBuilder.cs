@@ -23,152 +23,166 @@ public sealed class ReportOptions
 }
 
 /// <summary>
-/// Rapor e-postasının HTML'i. E-posta istemcileri CSS sınıflarını desteklemediği için
-/// stiller satır içi (inline) ve tablo tabanlı. Tüm metinler HtmlEncode ile kodlanır (XSS'e karşı).
+/// Rapor e-postasının HTML'i: koyu zeminde başlık kartı, altında her hat için bir kart.
+/// E-posta istemcileri CSS sınıflarını desteklemediği için stiller satır içi (inline) ve tablo tabanlı;
+/// Outlook için zemin rengi bgcolor ile de verilir. Tüm metinler HtmlEncode ile kodlanır (XSS'e karşı).
 /// </summary>
 internal sealed class ReportEmailBuilder : IReportEmailBuilder
 {
+    private const string PageColor = "#020617";
+    private const string CardColor = "#0f172a";
+    private const string InnerColor = "#1e293b";
+    private const string Border = "#334155";
+    private const string Muted = "#94a3b8";
+    private const string Lime = "#84cc16";
+
     private static readonly CultureInfo Tr = CultureInfo.GetCultureInfo("tr-TR");
     private readonly ReportOptions _options;
 
     public ReportEmailBuilder(IOptions<ReportOptions> options) => _options = options.Value;
 
     public string BuildSubject(ReportPeriod period) =>
-        $"{_options.CompanyName} · {(period.Type == ReportPeriodType.Weekly ? "Haftalık" : "Aylık")} Üretim Raporu · {PeriodText(period)}";
+        $"{_options.CompanyName} — {TypeName(period)} Üretim Raporu | {Range(period.Start, period.End)}";
 
-    public string BuildHtml(ProductionReport report, string? recipientName = null)
+    public string BuildHtml(ProductionReport report, string? recipientName = null, IReadOnlyList<PlanItem>? plan = null)
     {
         var sb = new StringBuilder();
-        sb.Append("<!DOCTYPE html><html lang=\"tr\"><body style=\"margin:0;padding:24px;background:#f1f5f9;font-family:Segoe UI,Arial,sans-serif;color:#0f172a\">");
-        sb.Append("<table role=\"presentation\" width=\"100%\" style=\"max-width:720px;margin:0 auto;background:#ffffff;border-radius:12px;border-collapse:separate;padding:24px\">");
+        var p = report.Period;
+        Open(sb, $"{TypeName(p)} Üretim Raporu", $"{Range(p.Start, p.End)} ({p.Days} gün)", recipientName);
 
-        sb.Append("<tr><td>");
-        sb.Append($"<div style=\"font-size:12px;color:#64748b\">{E(_options.CompanyName)} · Üretim Takip Sistemi</div>");
-        sb.Append($"<h1 style=\"font-size:22px;margin:4px 0 2px\">{(report.Period.Type == ReportPeriodType.Weekly ? "Haftalık" : "Aylık")} Üretim Raporu</h1>");
-        sb.Append($"<div style=\"color:#475569\">{E(PeriodText(report.Period))}</div>");
-        if (!string.IsNullOrWhiteSpace(recipientName))
-        {
-            sb.Append($"<p style=\"margin:16px 0 0\">Merhaba {E(recipientName)},</p>");
-        }
-
-        sb.Append("</td></tr>");
-
-        // Özet kutuları
-        var t = report.Total;
-        sb.Append("<tr><td style=\"padding-top:16px\"><table role=\"presentation\" width=\"100%\"><tr>");
-        Box(sb, "Sağlam üretim", N(t.GoodQuantity), $"Hedef: {N(t.TargetQuantity)}");
-        Box(sb, "Hedefe ulaşma", P(t.TargetAttainment), $"Fire: {N(t.ScrapQuantity)}");
-        Box(sb, "Toplam duruş", $"{N(t.DowntimeMinutes)} dk", $"{report.DowntimeCount} duruş");
-        sb.Append("</tr></table></td></tr>");
-
-        // Hat tablosu
-        sb.Append("<tr><td style=\"padding-top:20px\"><h2 style=\"font-size:16px;margin:0 0 8px\">Hatlar</h2>");
-        sb.Append("<table width=\"100%\" style=\"border-collapse:collapse;font-size:13px\">");
-        sb.Append(Row(true, "Hat", "Verim", "Sağlam", "Fire", "Hedef", "Ulaşma", "Kalite", "Duruş (dk)"));
         foreach (var line in report.Lines)
         {
-            var k = line.Kpi;
-            sb.Append(Row(false,
-                $"<span style=\"display:inline-block;width:8px;height:8px;border-radius:4px;background:{E(line.Color)};margin-right:6px\"></span>{E(line.Name)}",
-                P(line.Efficiency), N(k.GoodQuantity), N(k.ScrapQuantity), N(k.TargetQuantity), P(k.TargetAttainment),
-                P(k.Quality), N(k.DowntimeMinutes), encodeFirst: false));
-        }
+            var minutes = line.Reasons.Sum(r => r.Minutes);
+            OpenCard(sb, line.Name);
 
-        sb.Append("</table></td></tr>");
+            OpenInner(sb, "center");
+            Figure(sb, "TOPLAM DURUŞ", $"{N(minutes)} dk", "#f87171", $"{N(line.Reasons.Sum(r => r.Count))} kez — {(minutes / 60).ToString("0.#", Tr)} saat");
+            Figure(sb, "TOPLAM ÜRETİM", line.Kpi.GoodQuantity > 0 ? N(line.Kpi.GoodQuantity) : "—", "#60a5fa", "adet");
+            CloseInner(sb);
 
-        // Duruş nedenleri
-        sb.Append("<tr><td style=\"padding-top:20px\"><h2 style=\"font-size:16px;margin:0 0 8px\">En çok duruş nedenleri</h2>");
-        if (report.Reasons.Count == 0)
-        {
-            sb.Append("<p style=\"color:#16a34a\">Bu dönemde duruş yok.</p>");
-        }
-        else
-        {
-            sb.Append("<table width=\"100%\" style=\"border-collapse:collapse;font-size:13px\">");
-            sb.Append(Row(true, "Neden", "Tür", "Adet", "Süre (dk)"));
-            foreach (var r in report.Reasons.Take(5))
+            if (line.Reasons.Count == 0)
             {
-                sb.Append(Row(false, r.Reason, r.Category == DowntimeCategory.Planned ? "Planlı" : "Plansız", N(r.Count), N(r.Minutes)));
+                OpenInner(sb, "center");
+                sb.Append("<div style=\"font-size:13px;font-weight:700;color:#22c55e\">✓ Bu dönemde duruş kaydı yok!</div>");
+                CloseInner(sb);
+            }
+            else
+            {
+                OpenInner(sb, "left");
+                Caption(sb, "EN SIK DURUŞ NEDENLERİ");
+                var rank = 1;
+                Rows(sb, line.Reasons.OrderByDescending(r => r.Count).ThenByDescending(r => r.Minutes).Take(5)
+                    .Select(r => ($"{rank++}. {r.Reason} ({N(r.Count)} kez)", $"{N(r.Minutes)} dk", "#f87171")));
+                CloseInner(sb);
             }
 
-            sb.Append("</table>");
+            var ownPlan = plan?.Where(x => x.LineId == line.LineId).ToList() ?? [];
+            if (ownPlan.Count > 0)
+            {
+                OpenInner(sb, "left");
+                Caption(sb, "ÜRETİM PLANI");
+                PlanRows(sb, ownPlan);
+                CloseInner(sb);
+            }
+
+            CloseCard(sb);
         }
 
-        sb.Append("</td></tr>");
-        sb.Append("<tr><td style=\"padding-top:24px;font-size:11px;color:#94a3b8\">Bu e-posta Üretim Takip Sistemi tarafından otomatik oluşturuldu. Veriler demo amaçlıdır.</td></tr>");
-        sb.Append("</table></body></html>");
+        Close(sb);
         return sb.ToString();
     }
 
     public string BuildPlanSubject(DateOnly from, DateOnly to) =>
-        $"{_options.CompanyName} · Üretim Planı · {from.ToString("d MMM", Tr)} – {to.ToString("d MMM yyyy", Tr)}";
+        $"{_options.CompanyName} — Üretim Planı | {Range(from, to)}";
 
     public string BuildPlanHtml(IReadOnlyList<PlanItem> items, DateOnly from, DateOnly to, string? recipientName = null)
     {
         var sb = new StringBuilder();
-        sb.Append("<!DOCTYPE html><html lang=\"tr\"><body style=\"margin:0;padding:24px;background:#f1f5f9;font-family:Segoe UI,Arial,sans-serif;color:#0f172a\">");
-        sb.Append("<table role=\"presentation\" width=\"100%\" style=\"max-width:720px;margin:0 auto;background:#ffffff;border-radius:12px;border-collapse:separate;padding:24px\"><tr><td>");
-        sb.Append($"<div style=\"font-size:12px;color:#64748b\">{E(_options.CompanyName)} · Üretim Takip Sistemi</div>");
-        sb.Append("<h1 style=\"font-size:22px;margin:4px 0 2px\">Üretim Planı</h1>");
-        sb.Append($"<div style=\"color:#475569\">{E(from.ToString("d MMMM yyyy", Tr))} – {E(to.ToString("d MMMM yyyy", Tr))}</div>");
-        if (!string.IsNullOrWhiteSpace(recipientName))
+        Open(sb, "Üretim Planı", Range(from, to), recipientName);
+        foreach (var line in items.GroupBy(i => new { i.LineId, i.LineName }))
         {
-            sb.Append($"<p style=\"margin:16px 0 0\">Merhaba {E(recipientName)},</p>");
+            OpenCard(sb, line.Key.LineName);
+            OpenInner(sb, "center");
+            Figure(sb, "PLANLANAN ÜRETİM", N(line.Sum(i => (double)i.PlannedQuantity)), "#60a5fa", "adet");
+            CloseInner(sb);
+            OpenInner(sb, "left");
+            PlanRows(sb, line);
+            CloseInner(sb);
+            CloseCard(sb);
         }
 
-        foreach (var line in items.GroupBy(i => new { i.LineName, i.Color }))
-        {
-            sb.Append($"<h2 style=\"font-size:16px;margin:20px 0 8px;color:{E(line.Key.Color)}\">{E(line.Key.LineName)}</h2>");
-            sb.Append("<table width=\"100%\" style=\"border-collapse:collapse;font-size:13px\">");
-            sb.Append(Row(true, "Hafta", "Ürün", "Vardiya kapasitesi", "Tarih aralığı"));
-            foreach (var i in line)
-            {
-                var range = i.StartDate is { } s && i.EndDate is { } e ? $"{s:dd.MM.yyyy} — {e:dd.MM.yyyy}" : "—";
-                sb.Append(Row(false, $"{i.WeekNumber}. Hafta", i.ProductName, i.CapacityPerShift > 0 ? $"{N(i.CapacityPerShift)} adet" : "—", range));
-            }
-
-            sb.Append("</table>");
-        }
-
-        sb.Append("<p style=\"padding-top:24px;font-size:11px;color:#94a3b8\">Bu e-posta Üretim Takip Sistemi tarafından oluşturuldu. Veriler demo amaçlıdır.</p>");
-        sb.Append("</td></tr></table></body></html>");
+        Close(sb);
         return sb.ToString();
     }
 
-    private static void Box(StringBuilder sb, string title, string value, string sub) =>
-        sb.Append($"<td style=\"padding:4px\"><div style=\"border:1px solid #e2e8f0;border-radius:10px;padding:12px\">" +
-                  $"<div style=\"font-size:12px;color:#64748b\">{E(title)}</div>" +
-                  $"<div style=\"font-size:22px;font-weight:700;margin:2px 0\">{E(value)}</div>" +
-                  $"<div style=\"font-size:12px;color:#64748b\">{E(sub)}</div></div></td>");
+    private static void PlanRows(StringBuilder sb, IEnumerable<PlanItem> items) =>
+        Rows(sb, items.Select(i => (
+            $"{(i.Kind == PlanKind.Daily ? $"{i.StartDate:dd.MM.yyyy}" : $"{i.WeekNumber}. Hafta ({i.StartDate:dd.MM} — {i.EndDate:dd.MM})")} · {i.ProductName}",
+            $"{N(i.PlannedQuantity)} adet", "#60a5fa")));
 
-    private static string Row(bool header, params string[] cells) => Row(header, true, cells);
-
-    private static string Row(bool header, string first, string c2, string c3, string c4, string c5, string c6, string c7, string c8, bool encodeFirst) =>
-        Row(header, encodeFirst, first, c2, c3, c4, c5, c6, c7, c8);
-
-    private static string Row(bool header, bool encodeFirst, params string[] cells)
+    private void Open(StringBuilder sb, string title, string period, string? recipientName)
     {
-        var tag = header ? "th" : "td";
-        var style = header
-            ? "text-align:left;padding:8px;background:#f8fafc;color:#475569;font-weight:600;border-bottom:1px solid #e2e8f0"
-            : "padding:8px;border-bottom:1px solid #f1f5f9";
-        var sb = new StringBuilder("<tr>");
-        for (var i = 0; i < cells.Length; i++)
+        sb.Append("<!DOCTYPE html><html lang=\"tr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"></head>");
+        sb.Append($"<body bgcolor=\"{PageColor}\" style=\"margin:0;padding:0;background:{PageColor};font-family:Segoe UI,Arial,sans-serif;color:#e2e8f0\">");
+        sb.Append($"<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" bgcolor=\"{PageColor}\"><tr><td align=\"center\" style=\"padding:24px 12px\">");
+        sb.Append("<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"max-width:560px;text-align:left\">");
+        sb.Append($"<tr><td bgcolor=\"{CardColor}\" style=\"background:{CardColor};border:1px solid {Border};border-radius:14px;padding:20px 24px\">");
+        sb.Append($"<div style=\"font-size:20px;font-weight:700;color:#ffffff\">{E(_options.CompanyName)}</div>");
+        sb.Append($"<div style=\"font-size:14px;font-weight:700;color:{Lime};margin-top:4px\">{E(title)}</div>");
+        sb.Append($"<div style=\"font-size:13px;color:{Muted};margin-top:4px\">📅 {E(period)}</div>");
+        if (!string.IsNullOrWhiteSpace(recipientName))
         {
-            var content = i == 0 && !encodeFirst ? cells[i] : E(cells[i]);
-            sb.Append($"<{tag} style=\"{style}\">{content}</{tag}>");
+            sb.Append($"<div style=\"font-size:13px;color:#e2e8f0;margin-top:10px\">Merhaba {E(recipientName)},</div>");
         }
 
-        return sb.Append("</tr>").ToString();
+        sb.Append("</td></tr>");
     }
 
-    private static string PeriodText(ReportPeriod p) => p.Type == ReportPeriodType.Monthly
-        ? p.Start.ToString("MMMM yyyy", Tr)
-        : $"{p.Start.ToString("d MMM", Tr)} – {p.End.ToString("d MMM yyyy", Tr)}";
+    private void Close(StringBuilder sb)
+    {
+        sb.Append($"<tr><td align=\"center\" style=\"padding:20px 8px 0;font-size:11px;color:{Muted}\">Bu e-posta {E(_options.CompanyName)} Üretim Takip Sistemi tarafından otomatik oluşturulmuştur.</td></tr>");
+        sb.Append("</table></td></tr></table></body></html>");
+    }
+
+    private static void OpenCard(StringBuilder sb, string title)
+    {
+        sb.Append("<tr><td height=\"16\" style=\"height:16px;font-size:0;line-height:0\">&nbsp;</td></tr>");
+        sb.Append($"<tr><td bgcolor=\"{CardColor}\" style=\"background:{CardColor};border:1px solid {Border};border-radius:14px;padding:18px 20px 8px\">");
+        sb.Append($"<div style=\"font-size:16px;font-weight:700;color:{Lime};padding-bottom:8px;border-bottom:2px solid {Border};margin-bottom:12px\">{E(title.ToUpper(Tr))}</div>");
+    }
+
+    private static void CloseCard(StringBuilder sb) => sb.Append("</td></tr>");
+
+    private static void OpenInner(StringBuilder sb, string align) =>
+        sb.Append($"<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin-bottom:12px\"><tr><td align=\"{align}\" bgcolor=\"{InnerColor}\" style=\"background:{InnerColor};border-radius:10px;padding:14px\">");
+
+    private static void CloseInner(StringBuilder sb) => sb.Append("</td></tr></table>");
+
+    private static void Caption(StringBuilder sb, string text) =>
+        sb.Append($"<div style=\"font-size:11px;color:{Muted};margin-bottom:6px\">{E(text)}</div>");
+
+    private static void Figure(StringBuilder sb, string title, string value, string color, string sub) =>
+        sb.Append($"<div style=\"padding:8px 0\"><div style=\"font-size:11px;color:{Muted}\">{E(title)}</div>" +
+                  $"<div style=\"font-size:28px;font-weight:800;color:{color};margin:2px 0\">{E(value)}</div>" +
+                  $"<div style=\"font-size:11px;color:{Muted}\">{E(sub)}</div></div>");
+
+    private static void Rows(StringBuilder sb, IEnumerable<(string Text, string Value, string Color)> rows)
+    {
+        sb.Append("<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\">");
+        foreach (var (text, value, color) in rows)
+        {
+            sb.Append($"<tr><td style=\"padding:6px 8px 6px 0;border-bottom:1px solid {Border};font-size:13px;color:#e2e8f0\">{E(text)}</td>" +
+                      $"<td align=\"right\" style=\"padding:6px 0;border-bottom:1px solid {Border};font-size:13px;font-weight:700;color:{color};white-space:nowrap\">{E(value)}</td></tr>");
+        }
+
+        sb.Append("</table>");
+    }
+
+    private static string TypeName(ReportPeriod p) => p.Type == ReportPeriodType.Weekly ? "Haftalık" : "Aylık";
+
+    private static string Range(DateOnly from, DateOnly to) => $"{from:dd.MM.yyyy} — {to:dd.MM.yyyy}";
 
     private static string E(string text) => WebUtility.HtmlEncode(text);
 
     private static string N(double value) => Math.Round(value).ToString("N0", Tr);
-
-    private static string P(double? ratio) => ratio is { } r ? "%" + (r * 100).ToString("0.0", Tr) : "—";
 }

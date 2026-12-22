@@ -512,10 +512,18 @@ namespace Mes.Infrastructure.Persistence.Migrations
                     b.Property<int>("CapacityPerShift")
                         .HasColumnType("int");
 
-                    b.Property<DateOnly?>("EndDate")
+                    b.Property<DateOnly>("EndDate")
                         .HasColumnType("date");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
                     b.Property<int>("LineId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PlannedQuantity")
                         .HasColumnType("int");
 
                     b.Property<string>("ProductName")
@@ -523,7 +531,7 @@ namespace Mes.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)");
 
-                    b.Property<DateOnly?>("StartDate")
+                    b.Property<DateOnly>("StartDate")
                         .HasColumnType("date");
 
                     b.Property<int>("WeekNumber")
@@ -672,31 +680,17 @@ namespace Mes.Infrastructure.Persistence.Migrations
                     b.Property<bool>("ReceivesWeekly")
                         .HasColumnType("tinyint(1)");
 
-                    b.Property<string>("Title")
-                        .HasMaxLength(100)
-                        .HasColumnType("varchar(100)");
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("char(36)");
 
                     b.HasKey("Id");
 
                     b.HasIndex("Email")
                         .IsUnique();
 
+                    b.HasIndex("UserId");
+
                     b.ToTable("ReportRecipients", (string)null);
-                });
-
-            modelBuilder.Entity("Mes.Domain.Production.ReportRecipientLine", b =>
-                {
-                    b.Property<int>("RecipientId")
-                        .HasColumnType("int");
-
-                    b.Property<int>("LineId")
-                        .HasColumnType("int");
-
-                    b.HasKey("RecipientId", "LineId");
-
-                    b.HasIndex("LineId");
-
-                    b.ToTable("ReportRecipientLines", (string)null);
                 });
 
             modelBuilder.Entity("Mes.Domain.Production.Shift", b =>
@@ -1351,19 +1345,12 @@ namespace Mes.Infrastructure.Persistence.Migrations
                     b.Navigation("Shift");
                 });
 
-            modelBuilder.Entity("Mes.Domain.Production.ReportRecipientLine", b =>
+            modelBuilder.Entity("Mes.Domain.Production.ReportRecipient", b =>
                 {
-                    b.HasOne("Mes.Domain.Production.ProductionLine", null)
+                    b.HasOne("Mes.Infrastructure.Identity.AppUser", null)
                         .WithMany()
-                        .HasForeignKey("LineId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("Mes.Domain.Production.ReportRecipient", null)
-                        .WithMany("Lines")
-                        .HasForeignKey("RecipientId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Mes.Domain.Security.UserSession", b =>
@@ -1434,11 +1421,6 @@ namespace Mes.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Mes.Domain.Production.ProductionLine", b =>
                 {
                     b.Navigation("Machines");
-                });
-
-            modelBuilder.Entity("Mes.Domain.Production.ReportRecipient", b =>
-                {
-                    b.Navigation("Lines");
                 });
 #pragma warning restore 612, 618
         }

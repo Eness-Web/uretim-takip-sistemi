@@ -322,7 +322,9 @@ public class ProductionServiceTests
     {
         using (var db = _bed.Db.CreateDbContext())
         {
-            db.ReportRecipients.Add(new ReportRecipient { FullName = "Alıcı", Email = "alici@example.com" });
+            var user = new Mes.Infrastructure.Identity.AppUser { Id = Guid.NewGuid(), UserName = "alici", FullName = "Alıcı" };
+            db.Users.Add(user);
+            db.ReportRecipients.Add(new ReportRecipient { UserId = user.Id, FullName = "Alıcı", Email = "alici@example.com" });
             db.SaveChanges();
         }
 
@@ -352,11 +354,15 @@ public class ProductionServiceTests
     {
         var builder = new ReportEmailBuilder(Microsoft.Extensions.Options.Options.Create(new ReportOptions()));
         var report = new ProductionReport(ReportPeriod.WeekOf(new DateOnly(2026, 12, 14)), null,
-            KpiCalculator.Calculate(0, 0, 0, 0, 0), [], [new ReasonTotal("<script>x</script>", DowntimeCategory.Unplanned, 1, 5)], 1, 1, 1, []);
+            KpiCalculator.Calculate(0, 0, 0, 0, 0),
+            [new LineReport(1, "<i>Hat</i>", "#fff", KpiCalculator.Calculate(0, 0, 0, 0, 0), null, [], [], [],
+                [new ReasonTotal("<script>x</script>", DowntimeCategory.Unplanned, 1, 5)])], [], 1, 1, 1, []);
 
         var html = builder.BuildHtml(report, "<b>Ad</b>");
 
         Assert.DoesNotContain("<script>", html);
         Assert.DoesNotContain("<b>Ad</b>", html);
+        Assert.DoesNotContain("<i>", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("&lt;script&gt;", html);
     }
 }

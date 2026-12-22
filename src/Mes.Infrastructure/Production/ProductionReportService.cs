@@ -80,7 +80,8 @@ internal sealed class ProductionReportBuilder
                 lineEff.Count == 0 ? null : lineEff.Average(),
                 days.OrderBy(d => d.Date).Select(d => ProductionStats.Point(d.Date, [d])).ToList(),
                 products,
-                machineRows.Where(r => machineName == null || r.Name == machineName).ToList());
+                machineRows.Where(r => machineName == null || r.Name == machineName).ToList(),
+                ProductionStats.Reasons(data.Downtimes.Where(d => d.Machine.LineId == line.Id), data.NowUtc));
         }).ToList();
 
         var allMachines = data.Lines.SelectMany(l => l.Machines).ToList();
