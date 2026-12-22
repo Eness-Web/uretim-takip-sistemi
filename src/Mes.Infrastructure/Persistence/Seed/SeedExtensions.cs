@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -5,6 +6,13 @@ namespace Mes.Infrastructure.Persistence.Seed;
 
 public static class SeedExtensions
 {
+    /// <summary>Bekleyen migration'ları uygular: yayında boş veritabanı ilk açılışta tablolarıyla kurulsun.</summary>
+    public static async Task MigrateDatabaseAsync(this IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<MesDbContext>().Database.MigrateAsync();
+    }
+
     /// <summary>
     /// Program.cs'ten çağrılır. DbContext "scoped" bir servis olduğu için (her istekte yeni bir tane),
     /// uygulama açılışında elle bir scope açıp işimiz bitince kapatıyoruz.

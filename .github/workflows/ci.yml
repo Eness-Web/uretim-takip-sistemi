@@ -1,0 +1,29 @@
+# Her gönderimde: derle, testleri çalıştır, Docker paketini temiz bir makinede kurup dene.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet test Mes.sln
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh tools/create-env.sh
+      - run: docker compose up -d --build --wait --wait-timeout 300
+      - run: bash tools/docker-smoke-test.sh
+      - if: failure()
+        run: docker compose ps -a; docker compose logs --tail 80

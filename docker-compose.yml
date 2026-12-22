@@ -1,0 +1,87 @@
+# Üretim Takip Sistemi: web sunucusu (Caddy, HTTPS) + uygulama + MySQL
+# Kurulum: sh tools/create-env.sh   sonra   docker compose up -d --build
+# Şifreler .env dosyasından gelir; .env repoya girmez.
+name: mes
+
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    environment:
+      MYSQL_DATABASE: mes
+      MYSQL_USER: mes_app
+      MYSQL_PASSWORD: ${DB_PASSWORD:?.env eksik - sh tools/create-env.sh calistirin}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?.env eksik}
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      # 127.0.0.1 (TCP): ilk kurulumdaki geçici sunucuyu "hazır" saymaz
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysqladmin ping -h 127.0.0.1 -u $$MYSQL_USER --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+    networks: [backend] # dışarıya port açılmaz
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__MesDb: Server=db;Port=3306;Database=mes;User=mes_app;Password=${DB_PASSWORD}
+      Database__MigrateOnStartup: "true"
+      DataProtection__KeysPath: /data/keys
+      Email__PickupDirectory: /data/mail
+      Security__TrustedProxies__0: 172.28.0.10 # sadece aşağıdaki Caddy
+      Seed__Enabled: "true"
+      Seed__FillHistory: ${SEED_FILL_HISTORY:-true}
+      Seed__AdminPassword: ${SEED_ADMIN_PASSWORD:?.env eksik}
+      Seed__OperatorPassword: ${SEED_OPERATOR_PASSWORD:?.env eksik}
+      Seed__TestUserPassword: ${SEED_TEST_USER_PASSWORD:?.env eksik}
+    volumes:
+      - app-data:/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8080"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+      start_period: 20s
+    networks:
+      backend:
+      frontend:
+
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      frontend:
+        ipv4_address: 172.28.0.10
+
+networks:
+  backend:
+    internal: true
+  frontend:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  db-data:
+  app-data:
+  caddy-data:
+  caddy-config:

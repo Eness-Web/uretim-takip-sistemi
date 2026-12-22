@@ -1,0 +1,14 @@
+# İmaja sadece derleme için gereken kaynak girsin
+*
+!global.json
+!src/
+**/bin/
+**/obj/
+**/node_modules/
+**/App_Data/
+**/*.user
+**/*.env
+**/.env
+**/appsettings.Development.json
+**/appsettings.*.Local.json
+**/appsettings.Local.json

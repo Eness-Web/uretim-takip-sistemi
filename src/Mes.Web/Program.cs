@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using System.Net;
 
@@ -55,6 +56,13 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<AuthenticationStateProvider, SessionRevalidatingAuthenticationStateProvider>();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 
+// Çerezleri şifreleyen anahtarlar. Container her güncellemede sıfırdan kurulduğu için kalıcı bir klasörde tutulmalı;
+// yoksa her güncellemede herkesin oturumu düşer. Ayar boşsa (geliştirme) varsayılan yer kullanılır.
+if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
+{
+    builder.Services.AddDataProtection().SetApplicationName("Mes").PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+}
+
 // İstemci IP'si: X-Forwarded-For SADECE ayarda listelenen reverse proxy'lerden kabul edilir.
 // Liste boşsa başlık hiç okunmaz; aksi halde saldırgan sahte başlıkla IP engelini atlatabilirdi.
 var trustedProxies = builder.Configuration.GetSection("Security:TrustedProxies").Get<string[]>() ?? [];
@@ -80,6 +88,12 @@ var app = builder.Build();
 if (trustedProxies.Length > 0)
 {
     app.UseForwardedHeaders(); // diğer tüm middleware'lerden önce
+}
+
+// Yayında (Docker) veritabanı şeması açılışta kurulur/güncellenir. Geliştirmede kapalı: migration elle uygulanır.
+if (builder.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+{
+    await app.Services.MigrateDatabaseAsync();
 }
 
 // Başlangıç verisi: sadece "Seed:Enabled" true ise (appsettings.Development.json'da açık).
