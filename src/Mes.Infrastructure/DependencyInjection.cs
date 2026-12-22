@@ -70,6 +70,7 @@ public static class DependencyInjection
         // Üretim
         services.AddScoped<PermissionGuard>();
         services.AddScoped<ProductionStats>();
+        services.AddSingleton<IProductionNotifier, ProductionNotifier>(); // operatör ve panolar aynı nesneyi paylaşır
         services.AddScoped<ProductionReportBuilder>();
         services.AddScoped<IOperatorService, OperatorService>();
         services.AddScoped<IProductionDashboardService, ProductionDashboardService>();

@@ -1,5 +1,6 @@
 ﻿using Mes.Application.Common;
 using Mes.Domain.Production;
+using Mes.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -83,33 +84,33 @@ internal sealed class ProductionSeeder
             _db.Lines.AddRange(a, b, c);
             await _db.SaveChangesAsync();
 
+            // Değerler uydurma örnektir; Kapasiteler ekranından değiştirilir.
             _db.Products.AddRange(
-                new Product { Code = "URN-101", Name = "Ürün-101 (küçük)", LineId = a.Id, IdealRatePerHour = 3000 },
-                new Product { Code = "URN-102", Name = "Ürün-102 (büyük)", LineId = a.Id, IdealRatePerHour = 2400 },
-                new Product { Code = "URN-201", Name = "Ürün-201 (küçük)", LineId = b.Id, IdealRatePerHour = 2000 },
-                new Product { Code = "URN-202", Name = "Ürün-202 (büyük)", LineId = b.Id, IdealRatePerHour = 1600 },
-                new Product { Code = "URN-301", Name = "Ürün-301 (küçük)", LineId = c.Id, IdealRatePerHour = 3600 },
-                new Product { Code = "URN-302", Name = "Ürün-302 (büyük)", LineId = c.Id, IdealRatePerHour = 2800 });
+                Product("URN-101", "Ürün-101 (küçük)", a, 54_000, 24),
+                Product("URN-102", "Ürün-102 (büyük)", a, 30_000, 12),
+                Product("URN-103", "Ürün-103 (orta)", a, 42_000, 24),
+                Product("URN-201", "Ürün-201 (küçük)", b, 45_000, 24),
+                Product("URN-202", "Ürün-202 (büyük)", b, 24_000, 12),
+                Product("URN-203", "Ürün-203 (orta)", b, 33_000, 24),
+                Product("URN-301", "Ürün-301 (küçük)", c, 48_000, 24),
+                Product("URN-302", "Ürün-302 (büyük)", c, 21_000, 12),
+                Product("URN-303", "Ürün-303 (orta)", c, 39_000, 24));
         }
 
         await _db.SaveChangesAsync();
     }
 
+    private static Product Product(string code, string name, ProductionLine line, int ratePerHour, int piecesPerCase) =>
+        new() { Code = code, Name = name, LineId = line.Id, IdealRatePerHour = ratePerHour, PiecesPerCase = piecesPerCase, CasesPerPallet = 100 };
+
     /// <summary>
-    /// Her hatta 5 makine; adları anonim: "Makine 1" … "Makine 5". Tip sadece sayım birimi ve hat üretimi
-    /// (dolum makinesi) için kullanılır, ekranda adın yerine geçmez.
+    /// Her hatta 5 makine, birbirini besler: 1 ürün besleme, 2 dolum ve kapaklama (ana makine), 3 paketleme, 4 barkod, 5 paletleme.
+    /// Ekrandaki adları anonimdir ("Makine 1" … "Makine 5"); tip sadece sayım birimi ve hat üretimi (dolum) için kullanılır.
     /// </summary>
-    private const int MachinesPerLine = 5;
+    private static readonly MachineType[] Layout =
+        [MachineType.Depalletizing, MachineType.Filling, MachineType.Packing, MachineType.Barcode, MachineType.Palletizing];
 
-    private static readonly Dictionary<string, MachineType[]> Layouts = new()
-    {
-        ["A"] = [MachineType.Filling, MachineType.Labeling, MachineType.Packing, MachineType.Palletizing, MachineType.Depalletizing],
-        ["B"] = [MachineType.Depalletizing, MachineType.Filling, MachineType.Labeling, MachineType.Packing, MachineType.Palletizing],
-        ["C"] = [MachineType.BlowMolding, MachineType.Filling, MachineType.Packing, MachineType.Palletizing, MachineType.Labeling]
-    };
-
-    private static MachineType TypeAt(string lineCode, int sortOrder) =>
-        Layouts.TryGetValue(lineCode, out var types) && sortOrder <= types.Length ? types[sortOrder - 1] : MachineType.Filling;
+    private static readonly int MachinesPerLine = Layout.Length;
 
     private static string MachineName(int sortOrder) => $"Makine {sortOrder}";
 
@@ -120,7 +121,7 @@ internal sealed class ProductionSeeder
         Color = color,
         SortOrder = order,
         Machines = Enumerable.Range(1, MachinesPerLine)
-            .Select(i => new Machine { Name = MachineName(i), Type = TypeAt(code, i), SortOrder = i }).ToList()
+            .Select(i => new Machine { Name = MachineName(i), Type = Layout[i - 1], SortOrder = i }).ToList()
     };
 
     /// <summary>
@@ -139,7 +140,7 @@ internal sealed class ProductionSeeder
 
             for (var i = line.Machines.Count + 1; i <= MachinesPerLine; i++)
             {
-                line.Machines.Add(new Machine { Name = MachineName(i), Type = TypeAt(line.Code, i), SortOrder = i });
+                line.Machines.Add(new Machine { Name = MachineName(i), Type = Layout[i - 1], SortOrder = i });
             }
         }
 
@@ -191,18 +192,20 @@ internal sealed class ProductionSeeder
         }
     }
 
-    /// <summary>Sayım birimi makine tipinden gelir: paketleme koli, paletleme palet, diğerleri adet sayar.</summary>
-    internal static (CountUnit Unit, int PiecesPerUnit) UnitOf(MachineType type) => type switch
+    /// <summary>Makinenin vardiya kapasitesi, hattın hızından kendi sayım birimine çevrilir: paketleme ve barkod koli, paletleme palet sayar.</summary>
+    internal static (CountUnit Unit, int PerShift) CapacityOf(MachineType type, Product product)
     {
-        MachineType.Packing => (CountUnit.Case, PiecesPerCase),
-        MachineType.Palletizing => (CountUnit.Pallet, PiecesPerCase * CasesPerPallet),
-        _ => (CountUnit.Piece, 1)
-    };
+        var pieces = product.IdealRatePerHour * 8;
+        var unit = OperatorService.DefaultUnit(type);
+        return (unit, unit switch
+        {
+            CountUnit.Case => pieces / product.PiecesPerCase,
+            CountUnit.Pallet => pieces / (product.PiecesPerCase * product.CasesPerPallet),
+            _ => pieces
+        });
+    }
 
-    private const int PiecesPerCase = 24;
-    private const int CasesPerPallet = 100;
-
-    /// <summary>Her makine × ürün için vardiya kapasitesi yoksa ekler. Darboğaz dolumdur; diğer makineler %10 hızlıdır.</summary>
+    /// <summary>Her makine × ürün için vardiya kapasitesi yoksa ekler. Var olana dokunmaz (ekrandan değiştirilmiş olabilir).</summary>
     private async Task SeedCapacitiesAsync()
     {
         var machines = await _db.Machines.ToListAsync();
@@ -219,14 +222,13 @@ internal sealed class ProductionSeeder
                     continue;
                 }
 
-                var (unit, perUnit) = UnitOf(machine.Type);
-                var pieces = product.IdealRatePerHour * 8 * (machine.Type == MachineType.Filling ? 1.0 : 1.1);
+                var (unit, perShift) = CapacityOf(machine.Type, product);
                 _db.MachineCapacities.Add(new MachineCapacity
                 {
                     MachineId = machine.Id,
                     ProductId = product.Id,
                     Unit = unit,
-                    CapacityPerShift = (int)Math.Round(pieces / perUnit)
+                    CapacityPerShift = perShift
                 });
             }
         }
@@ -285,7 +287,7 @@ internal sealed class ProductionSeeder
     /// <summary>
     /// Son 45 gün için gerçekçi ama rastgele makine kayıtları: her makine × vardiya için start, duruşlar ve kapanış.
     /// Tohum (gün, vardiya, makine)'den türetilir: aynı vardiya her kurulumda aynı sayıları üretir.
-    /// Kapanışı olan (makine, gün, vardiya)'ya dokunulmaz; şu anki vardiyaya sadece start eklenir.
+    /// Kaydı olan (makine, gün, vardiya)'ya ve süren vardiyaya dokunulmaz.
     /// </summary>
     private async Task SeedHistoryAsync(IReadOnlyDictionary<int, (Guid UserId, string Name)> machineAccounts)
     {
@@ -311,11 +313,9 @@ internal sealed class ProductionSeeder
             {
                 var shiftStart = day.ToDateTime(shift.Start);
                 var shiftEnd = shiftStart.AddMinutes(shift.DurationMinutes);
-                var finished = shiftEnd <= nowLocal;
-                if (!finished)
+                if (shiftEnd > nowLocal)
                 {
-                    // Süren vardiyaya sahte kayıt yazılmaz: canlı vardiya operatör ekranından gerçekten denenebilsin
-                    // (önceden yazılan sahte "start" yüzünden makine başlatılamıyordu).
+                    // Süren vardiyaya sahte kayıt yazılmaz: canlı vardiya operatör ekranından gerçekten denenebilsin.
                     continue;
                 }
 
@@ -335,33 +335,24 @@ internal sealed class ProductionSeeder
                         var key = (machine.Id, day, shift.Id);
                         var random = new Random(day.DayNumber * 1000 + shift.Id * 100 + machine.Id);
 
-                        // Şu anki vardiyada makinelerin çoğu çalışıyor görünsün; birkaçı başlatılmamış (Pasif) kalsın.
-                        if (!finished && random.Next(5) == 0)
-                        {
-                            continue;
-                        }
-
-                        if (!started.Contains(key))
-                        {
-                            added++;
-                            _db.MachineStarts.Add(new MachineStart
-                            {
-                                MachineId = machine.Id,
-                                ProductId = product.Id,
-                                ShiftId = shift.Id,
-                                ProductionDate = day,
-                                StartedAtUtc = _clock.ToUtc(shiftStart.AddMinutes(random.Next(2, 12))),
-                                OperatorId = operatorId,
-                                OperatorName = operatorName
-                            });
-                        }
-
-                        if (!finished || closed.Contains(key))
+                        // O vardiyada herhangi bir kayıt varsa dokunulmaz: operatörün gerçek kaydına sahte üretim eklenmesin.
+                        if (started.Contains(key) || closed.Contains(key))
                         {
                             continue;
                         }
 
                         added++;
+                        _db.MachineStarts.Add(new MachineStart
+                        {
+                            MachineId = machine.Id,
+                            ProductId = product.Id,
+                            ShiftId = shift.Id,
+                            ProductionDate = day,
+                            StartedAtUtc = _clock.ToUtc(shiftStart.AddMinutes(random.Next(2, 12))),
+                            OperatorId = operatorId,
+                            OperatorName = operatorName
+                        });
+
                         var downtimeMinutes = 0.0;
                         if (random.Next(100) < 35)
                         {
@@ -399,6 +390,7 @@ internal sealed class ProductionSeeder
                             LineId = line.Id,
                             MachineId = machine.Id,
                             Unit = cap.Unit,
+                            CapacityPerShift = cap.CapacityPerShift,
                             ProductId = product.Id,
                             ShiftId = shift.Id,
                             ProductionDate = day,
@@ -416,7 +408,7 @@ internal sealed class ProductionSeeder
         if (added > 0)
         {
             await _db.SaveChangesAsync();
-            _logger.LogInformation("Demo üretim verisi: {Count} eksik start/kapanış dolduruldu.", added);
+            _logger.LogInformation("Demo üretim verisi: {Count} boş vardiya dolduruldu.", added);
         }
     }
 }

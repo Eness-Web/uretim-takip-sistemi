@@ -21,6 +21,5 @@ Paket üç parçadan oluşur: `web` (Caddy, HTTPS), `app` (uygulama), `db` (MySQ
 - Seed şifreleri sadece hesap ilk oluşurken kullanılır; sonradan `.env`'i değiştirmek hesap şifresini değiştirmez.
 
 ## Herkese açmadan önce
-- KPI hesabı düzeltilecek.
 - Ziyaretçiye verilecek kısıtlı demo hesabı belirlenecek.
 - Repo public olacaksa `CLAUDE.md` ve `docs` notları ayıklanacak.

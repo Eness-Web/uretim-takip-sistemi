@@ -56,6 +56,7 @@ internal sealed class ProductionTestBed
     public FakePlantClock Clock { get; } = new(Now);
     public FakeEmailSender Email { get; } = new();
     public FakeUserAccess Access { get; } = new();
+    public ProductionNotifier Notifier { get; } = new(NullLogger<ProductionNotifier>.Instance);
 
     public int LineId { get; }
     public int OtherLineId { get; }
@@ -106,11 +107,11 @@ internal sealed class ProductionTestBed
 
     public AuditLogger Audit() => new(Db, TimeProvider.System);
 
-    public OperatorService Operator(Guid? userId = null) => new(Db, Guard(userId), Clock, Audit(), Access);
+    public OperatorService Operator(Guid? userId = null) => new(Db, Guard(userId), Clock, Audit(), Access, Notifier);
 
     /// <summary>Sadece verilen yetkilere sahip kullanıcıyla operatör servisi.</summary>
     public OperatorService OperatorWith(params string[] permissionKeys) =>
-        new(Db, new PermissionGuard(new OnlyPermissions(permissionKeys), new FakeCurrentUser(OperatorId)), Clock, Audit(), Access);
+        new(Db, new PermissionGuard(new OnlyPermissions(permissionKeys), new FakeCurrentUser(OperatorId)), Clock, Audit(), Access, Notifier);
 
     public ProductionDashboardService Dashboard() => new(Db, Guard(), Clock, new ProductionStats(Clock), Access);
 

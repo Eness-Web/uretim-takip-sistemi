@@ -32,6 +32,12 @@ internal sealed class ProductionStats
         public required List<MachineStart> Starts { get; init; }
         public required List<DowntimeRecord> Downtimes { get; init; }
         public required List<DowntimeRecord> OpenDowntimes { get; init; }
+
+        /// <summary>
+        /// Verim için: aralığa değen bütün duruşlar, makineye göre. <see cref="Downtimes"/>'tan farkı: makine adı filtresinden
+        /// etkilenmez ve önceki günden süren duruşları da içerir.
+        /// </summary>
+        public required ILookup<int, DowntimeRecord> DowntimesByMachine { get; init; }
         public required Dictionary<(int MachineId, int ProductId), MachineCapacity> Capacities { get; init; }
         public required List<DayStat> Days { get; init; }
         public required DateTime NowUtc { get; init; }
@@ -68,6 +74,12 @@ internal sealed class ProductionStats
             .Where(d => ids.Contains(d.Machine.LineId) && !d.IsCancelled && d.EndedAtUtc == null)
             .ToListAsync();
 
+        var fromUtc = _clock.ToUtc(from.ToDateTime(TimeOnly.MinValue));
+        var toUtc = _clock.ToUtc(to.AddDays(2).ToDateTime(TimeOnly.MinValue)); // son günün vardiyası ertesi güne taşabilir
+        var overlapping = await db.DowntimeRecords.AsNoTracking()
+            .Where(d => ids.Contains(d.Machine.LineId) && !d.IsCancelled && d.StartedAtUtc < toUtc && (d.EndedAtUtc == null || d.EndedAtUtc > fromUtc))
+            .ToListAsync();
+
         var capacities = await db.MachineCapacities.AsNoTracking()
             .Where(c => ids.Contains(c.Machine.LineId))
             .ToDictionaryAsync(c => (c.MachineId, c.ProductId));
@@ -102,7 +114,7 @@ internal sealed class ProductionStats
         var data = new RangeData
         {
             Lines = lines, Shifts = shifts, Records = records, Starts = starts, Downtimes = downtimes, OpenDowntimes = open,
-            Capacities = capacities, Days = days, NowUtc = nowUtc
+            DowntimesByMachine = overlapping.ToLookup(d => d.MachineId), Capacities = capacities, Days = days, NowUtc = nowUtc
         };
         return scope is null ? data : Restrict(data, scope);
     }
@@ -134,6 +146,7 @@ internal sealed class ProductionStats
             Starts = data.Starts.Where(s => visible.Contains(s.MachineId)).ToList(),
             Downtimes = data.Downtimes.Where(d => visible.Contains(d.MachineId)).ToList(),
             OpenDowntimes = data.OpenDowntimes.Where(d => visible.Contains(d.MachineId)).ToList(),
+            DowntimesByMachine = data.DowntimesByMachine.Where(g => visible.Contains(g.Key)).SelectMany(g => g).ToLookup(d => d.MachineId),
             Capacities = data.Capacities.Where(c => visible.Contains(c.Key.MachineId)).ToDictionary(c => c.Key, c => c.Value),
             Days = data.Days.Where(d => scope.CanSeeLine(d.LineId)).ToList(),
             NowUtc = data.NowUtc
@@ -143,6 +156,7 @@ internal sealed class ProductionStats
     /// <summary>
     /// Bir makinenin bir günkü durumu ve verimi. Gün verimi = başlamış vardiyaların verimlerinin süre ağırlıklı ortalaması.
     /// Vardiya verimi <see cref="MachineEfficiency"/> kuralıyla: kapanış varsa net / kapasite, yoksa duruş payı düşülür.
+    /// Kapasite, operatörün o vardiyada seçtiği ürüne göredir; kapanışta kaydın içinde saklanan değer kullanılır.
     /// </summary>
     public MachineDay Machine(RangeData data, Machine machine, DateOnly day)
     {
@@ -171,8 +185,11 @@ internal sealed class ProductionStats
             var start = data.Starts.FirstOrDefault(s => s.MachineId == machine.Id && s.ProductionDate == day && s.ShiftId == shift.Id);
             var closing = data.Records.FirstOrDefault(r => r.MachineId == machine.Id && r.ProductionDate == day && r.ShiftId == shift.Id);
             var productId = start?.ProductId ?? closing?.ProductId;
-            var capacity = productId is { } pid && data.Capacities.TryGetValue((machine.Id, pid), out var cap) ? cap.CapacityPerShift : 0;
-            var shiftDowntime = dayDowntimes.Where(d => d.ShiftId == shift.Id).Sum(d => d.DurationMinutes(data.NowUtc));
+            var capacity = closing is { CapacityPerShift: > 0 } ? closing.CapacityPerShift
+                : productId is { } pid && data.Capacities.TryGetValue((machine.Id, pid), out var cap) ? cap.CapacityPerShift : 0;
+            var shiftStartUtc = _clock.ToUtc(shiftStart);
+            var shiftEndUtc = _clock.ToUtc(shiftStart.AddMinutes(duration));
+            var shiftDowntime = data.DowntimesByMachine[machine.Id].Sum(d => d.MinutesWithin(shiftStartUtc, shiftEndUtc, data.NowUtc));
 
             if (isCurrent)
             {

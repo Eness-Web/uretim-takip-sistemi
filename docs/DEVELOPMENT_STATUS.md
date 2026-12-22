@@ -49,9 +49,17 @@ _Son güncelleme: 2026-12-22_
   - Filtre artık makine adıyla: "Hepsi / Makine 1 … Makine 5" (her hattın aynı adlı makinesi birlikte). Tip adları (Dolum, Etiketleme…) hiçbir ekranda görünmüyor; `MachineType` sadece içeride birim/hesap için.
   - Excel indirme: `GET /reports/export` → `IReportExportService` (ClosedXML, MIT lisans). Raporlar: Genel Görünüm, Hat Verimliliği, Hat Duruşları, Gün Sonu. Aralık serbest, en fazla 366 gün.
   - Sayılar panoyla aynı motordan (`ProductionStats`). `reports.view` ve erişim alanı sunucuda uygulanır; hattın tamamını görmeyen kişiye hat toplamları yazılmaz. Makine filtresi makine satırlarını daraltır, hat toplamlarını değiştirmez.
-  - Verim sütunları mevcut KPI hesabını kullanır; KPI yeniden tasarlanınca Excel de kendiliğinden değişir.
 
 - **Yayın paketi (2026-12-22):** `docker-compose.yml` = Caddy (HTTPS) + uygulama + MySQL; kurulum `docs/YAYIN.md`. Yayında migration açılışta uygulanır (`Database:MigrateOnStartup`), çerez anahtarları kalıcı klasörde (`DataProtection:KeysPath`). Şifreleri `tools/create-env.sh` üretir. GitHub Actions (`ci.yml`) her gönderimde testleri çalıştırır ve paketi temiz Linux'ta kurup dener (`tools/docker-smoke-test.sh`). Bu bilgisayarda Docker kurulu değil.
+
+- **Verim (KPI) ve canlı pano (2026-12-22, Enes'in tarifi):**
+  - Her hatta sıra aynı: Makine 1 besleme, **Makine 2 dolum (ana makine, hat üretimi buradan)**, 3 paketleme, 4 barkod, 5 paletleme. 1-2 adet, 3-4 koli, 5 palet sayar.
+  - Kapasite = makine × ürün, 8 saatlik vardiya; hat başına 3 ürün. Ürün operatörün start'ta seçtiği üründür; düğmede o makinenin kapasitesi yazar.
+  - Vardiya verimi: kapanış varsa net / kapasite, yoksa 1 - duruş / geçen süre. Gün = vardiyaların süre ağırlıklı ortalaması. Hat = verisi olan makinelerin ortalaması.
+  - Kapanış, o anki kapasiteyi kaydın içinde saklar (`ProductionRecord.CapacityPerShift`): kapasite sonradan değişse de geçmiş yüzdeler değişmez.
+  - Vardiyayı aşan duruş her vardiyaya kendi payı kadar yazılır. Raporda makine filtresi hat verimini değiştirmez.
+  - Canlı: operatör işlemi → `IProductionNotifier` → açık panolar anında yenilenir (tek sunucu içi). Ayrıca 30 sn'de bir yenileme sürer.
+  - Seed, içinde herhangi bir kayıt olan vardiyaya artık sahte üretim eklemez.
 
 ## Devam eden
 - Yok.
@@ -60,7 +68,7 @@ _Son güncelleme: 2026-12-22_
 - Makine hesapları / erişim alanı / operatör kuralları (yukarıda). `IOperatorService.CancelClosingAsync` kaldırıldı; yerine `GetEditAsync`, `EditAsync`, `CancelAsync`. `EndDowntimeAsync` artık `DowntimeEndModel` alıyor.
 
 ## Bilinen eksikler / farklar
-- **KPI hesaplama doğru değil (Enes, 2026-12-21): "tüm işimiz bittikten sonra halledeceğiz".** Eski `kpi.ts`, kapanıştaki anlık verim, koli/palet başı alanları dahil yeniden tasarlanacak.
+- Sahte geçmiş ve aylık hedefler eski küçük kapasitelerle üretildi (yüzdeler doğru, miktarlar eski ölçekte): raporda toplamlar ve hedef gerçekleşme yeni kayıtlarla karışınca anlamsızlaşır. Yeniden üretmek Enes'in onayını bekliyor.
 - Geliştirme veritabanındaki eski sahte geçmiş (eski makine adlarıyla, "Demo Operatör" adına yazılmış kayıtlar) hâlâ duruyor; temiz demo için veritabanı sıfırlanıp seed yeniden çalıştırılmalı (Enes'in onayı gerekli).
 - Talimattan kalanlar: bölüm yönetimi, kullanıcıya özel izin, sistem izleme paneli, SignalR, offline.
 - Refresh token rotation: Blazor Server'da token yok; karşılığı sunucu tarafı oturum kaydı. WASM + API'ye geçilirse yapılacak.
@@ -68,11 +76,11 @@ _Son güncelleme: 2026-12-22_
 - Eski giriş denemesi / güvenlik olayı / oturum kayıtları için saklama (temizleme) politikası henüz yok.
 
 ## Derleme / test
-- `dotnet build Mes.sln`: 0 hata. `dotnet test`: 112/112 başarılı (2026-12-22). Direktör hesabıyla tarayıcıda filtre ve dört Excel dosyası denendi (1 yıllık aralık ~0,4 sn). Tarayıcıda iki sekme/iki kullanıcıyla çıkış hatasız. AMakine2 ile duruş açıldı; sebep/çözümsüz kapatma reddedildi, doldurulunca kapandı. Şifre öneri ekranı tarayıcıda denenmedi (seed yönetici şifresi user-secrets'takiyle eşleşmedi).
+- `dotnet build Mes.sln`: 0 hata. `dotnet test`: 123/123 başarılı (2026-12-22). Tarayıcıda iki ayrı oturumla (direktör + AMakine5) start → duruş → bitiş → kapanış aynı saniyede panoya yansıdı; mühendis hesabıyla silme denendi. Şifre öneri ekranı tarayıcıda denenmedi.
 - Tarayıcıda: giriş ekranında demo butonları yok; `AMakine1@example.com` panoda sadece A Hattı / Makine 1'i görüyor; `/production/machine/2` "Makine bulunamadı", `/operator?machine=2` erişilemiyor; `/operator` doğrudan Makine 1'e gidiyor; geçmişte "Düzelt" var, "Sil" yok.
-- Hat mühendisi ile silme, duruş kapatma formu ve vardiya dışı düzeltme yasağı testlerle doğrulandı (tarayıcıda denenmedi).
+- Vardiya dışı düzeltme yasağı testlerle doğrulandı (tarayıcıda denenmedi).
 
 ## Sıradaki adım
 - GitHub: private repo `Eness-Web/uretim-takip-sistemi` (`main`). Sırlar repoda yok (user-secrets).
-- Sunucu seçimi (Enes) ve yayına alma; öncesinde KPI ve ziyaretçi demo hesabı.
-- Sonra: kayıt saklama/temizleme politikası, ya da talimattaki sıradaki madde. KPI en sona.
+- Sunucu seçimi (Enes) ve yayına alma; öncesinde sahte geçmişin yenilenmesi ve ziyaretçi demo hesabı.
+- Sonra: kayıt saklama/temizleme politikası, ya da talimattaki sıradaki madde.

@@ -23,7 +23,8 @@ public enum MachineType
     Labeling,
     Packing,
     Palletizing,
-    Depalletizing
+    Depalletizing,
+    Barcode
 }
 
 public class Machine
@@ -47,6 +48,12 @@ public class Product
 
     /// <summary>Hattın bu üründe saatte üretebileceği ideal adet (kapasite).</summary>
     public int IdealRatePerHour { get; set; }
+
+    /// <summary>Bir kolide kaç adet var (ör. 24'lü koli).</summary>
+    public int PiecesPerCase { get; set; } = 24;
+
+    /// <summary>Bir palette kaç koli var.</summary>
+    public int CasesPerPallet { get; set; } = 100;
 
     public bool IsActive { get; set; } = true;
 }

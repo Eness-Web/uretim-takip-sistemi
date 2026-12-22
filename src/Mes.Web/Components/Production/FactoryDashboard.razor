@@ -2,6 +2,7 @@
 @implements IAsyncDisposable
 @inject IProductionDashboardService Dashboard
 @inject ITankService Tanks
+@inject IProductionNotifier Notifier
 @inject IAuthorizationService Authz
 @inject AuthenticationStateProvider AuthState
 @inject Mes.Application.Common.IPlantClock Clock
@@ -158,13 +159,13 @@
 
 @if (detail is not null)
 {
-    <LineWeekModal LineId="detail.LineId" Name="@detail.Name" Color="@detail.Color" Date="detailDate" OnClose="() => detail = null" />
+    <LineWeekModal LineId="detail.LineId" Name="@detail.Name" Color="@detail.Color" Date="detailDate" OnClose="CloseDetailAsync" />
 }
 
 @code {
     private DateOnly date;
     private DailyDashboard? data;
-    private readonly Dictionary<int, LineWeekDetail> weeks = [];
+    private Dictionary<int, LineWeekDetail> weeks = [];
     private IReadOnlyList<TankItem>? tanks;
     private bool canSeeTanks;
     private bool loading = true;
@@ -172,6 +173,8 @@
     private LineDashboard? detail;
     private DateOnly detailDate;
     private readonly CancellationTokenSource cts = new();
+    private bool refreshing;
+    private bool refreshAgain;
 
     protected override async Task OnInitializedAsync()
     {
@@ -179,18 +182,28 @@
         var user = (await AuthState.GetAuthenticationStateAsync()).User;
         canSeeTanks = (await Authz.AuthorizeAsync(user, PermissionKeys.TanksView)).Succeeded;
         await LoadAsync();
+        Notifier.Changed += OnProductionChanged;
         _ = AutoRefreshAsync();
     }
 
     private async Task LoadAsync()
     {
-        data = await Dashboard.GetDailyAsync(date);
-        weeks.Clear();
-        foreach (var line in data.Lines)
+        // Önce hepsi okunur, sonra ekrana birlikte konur: canlı yenilemede tablolar boşalıp dolmasın.
+        var day = date;
+        var newData = await Dashboard.GetDailyAsync(day);
+        var newWeeks = new Dictionary<int, LineWeekDetail>();
+        foreach (var line in newData.Lines)
         {
-            weeks[line.LineId] = await Dashboard.GetLineWeekAsync(line.LineId, date);
+            if (await Dashboard.GetLineWeekAsync(line.LineId, day) is { } week)
+            {
+                newWeeks[line.LineId] = week;
+            }
         }
 
+        if (day != date) return; // bu arada başka gün seçildi; onun yüklemesi ekrana gelecek
+
+        data = newData;
+        weeks = newWeeks;
         tanks = canSeeTanks ? await Tanks.GetAllAsync() : null;
         lastUpdated = Clock.LocalNow;
         loading = false;
@@ -218,7 +231,42 @@
         detail = line;
     }
 
-    /// <summary>Bugünü gösterirken 30 saniyede bir yenile (eski uygulamadaki canlı güncellemenin karşılığı).</summary>
+    private async Task CloseDetailAsync()
+    {
+        detail = null;
+        await LoadAsync();
+    }
+
+    /// <summary>Operatör bir kayıt girince anında çağrılır (operatörün iş parçacığında; bu yüzden InvokeAsync).</summary>
+    private void OnProductionChanged() => _ = InvokeAsync(RefreshAsync);
+
+    /// <summary>Yenileme sürerken gelen haberler birleştirilir: aynı anda tek yenileme, sonunda bir kez daha.</summary>
+    private async Task RefreshAsync()
+    {
+        if (detail is not null || cts.IsCancellationRequested) return; // pencere kapanınca zaten yenilenir
+        if (refreshing)
+        {
+            refreshAgain = true;
+            return;
+        }
+
+        refreshing = true;
+        try
+        {
+            do
+            {
+                refreshAgain = false;
+                await LoadAsync();
+                StateHasChanged();
+            } while (refreshAgain && !cts.IsCancellationRequested);
+        }
+        finally
+        {
+            refreshing = false;
+        }
+    }
+
+    /// <summary>Duruş süresi işledikçe verim de değişir: bugünü gösterirken 30 saniyede bir yenile.</summary>
     private async Task AutoRefreshAsync()
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
@@ -226,13 +274,9 @@
         {
             while (await timer.WaitForNextTickAsync(cts.Token))
             {
-                if (date == Clock.Today && detail is null)
+                if (date == Clock.Today)
                 {
-                    await InvokeAsync(async () =>
-                    {
-                        await LoadAsync();
-                        StateHasChanged();
-                    });
+                    await InvokeAsync(RefreshAsync);
                 }
             }
         }
@@ -243,6 +287,7 @@
 
     public ValueTask DisposeAsync()
     {
+        Notifier.Changed -= OnProductionChanged;
         cts.Cancel();
         cts.Dispose();
         return ValueTask.CompletedTask;

@@ -34,7 +34,8 @@ internal sealed class CapacityService : ICapacityService
             .Where(c => c.Machine.IsActive && c.Product.IsActive)
             .OrderBy(c => c.Machine.Line.SortOrder).ThenBy(c => c.Machine.SortOrder).ThenBy(c => c.Product.Code)
             .Select(c => new CapacityItem(c.Id, c.MachineId, c.Machine.Name, c.Machine.Type, c.Machine.LineId, c.Machine.Line.Name,
-                c.Machine.Line.Color, c.ProductId, c.Product.Name, c.CapacityPerShift, c.Unit))
+                c.Machine.Line.Color, c.ProductId, c.Product.Name, c.CapacityPerShift, c.Unit,
+                c.Product.PiecesPerCase, c.Product.CasesPerPallet))
             .ToListAsync();
         // Erişim alanı dışındaki makinelerin kapasitesi görünmez.
         return items.Where(i => scope.CanSeeMachine(i.MachineId, i.LineId)).ToList();

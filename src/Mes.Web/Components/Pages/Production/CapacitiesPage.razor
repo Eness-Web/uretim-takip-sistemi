@@ -43,12 +43,14 @@ else
                                     <button @onclick="() => Edit(c)"
                                             class="rounded-xl p-4 border text-left transition-all @(hasData ? "hover:opacity-80" : "bg-slate-800/50 border-slate-700 hover:border-slate-500") @(canEdit ? "cursor-pointer" : "cursor-default")"
                                             style="@(hasData ? $"background-color:{color}1f;border-color:{color}99" : null)">
-                                        <p class="text-xs font-bold mb-2" style="color:@color">@c.ProductName</p>
+                                        <p class="text-xs font-bold" style="color:@color">@c.ProductName</p>
+                                        <p class="text-slate-500 text-xs mb-2">@(c.PiecesPerCase)'li koli</p>
                                         @if (hasData)
                                         {
                                             <div class="space-y-0.5">
                                                 <p class="text-white font-black text-lg">@Tw.Kg(c.CapacityPerShift)</p>
-                                                <p class="text-slate-400 text-xs">@ProductionLabels.Unit(c.Unit)/vardiya</p>
+                                                <p class="text-slate-400 text-xs">@ProductionLabels.Unit(c.Unit)/vardiya (8 saat)</p>
+                                                <p class="text-slate-500 text-xs">Saatte @Tw.Kg(c.CapacityPerShift / 8.0) @ProductionLabels.Unit(c.Unit)</p>
                                             </div>
                                         }
                                         else

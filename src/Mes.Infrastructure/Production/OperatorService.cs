@@ -29,10 +29,12 @@ internal sealed class OperatorService : IOperatorService
     private readonly IPlantClock _clock;
     private readonly IAuditLogger _audit;
     private readonly IUserAccessService _access;
+    private readonly IProductionNotifier _notifier;
 
     public OperatorService(IDbContextFactory<MesDbContext> dbFactory, PermissionGuard guard, IPlantClock clock, IAuditLogger audit,
-        IUserAccessService access)
+        IUserAccessService access, IProductionNotifier notifier)
     {
+        _notifier = notifier;
         _dbFactory = dbFactory;
         _guard = guard;
         _clock = clock;
@@ -74,8 +76,13 @@ internal sealed class OperatorService : IOperatorService
         var (shift, date) = current.Value;
         var now = _clock.UtcNow;
 
-        var products = await db.Products.AsNoTracking().Where(p => p.LineId == machine.LineId && p.IsActive).OrderBy(p => p.Code)
-            .Select(p => new ProductOption(p.Id, p.Code, p.Name, p.IdealRatePerHour)).ToListAsync();
+        var capacities = await db.MachineCapacities.AsNoTracking().Where(c => c.MachineId == machineId).ToDictionaryAsync(c => c.ProductId);
+        var products = (await db.Products.AsNoTracking().Where(p => p.LineId == machine.LineId && p.IsActive).OrderBy(p => p.Code).ToListAsync())
+            .Select(p =>
+            {
+                var cap = capacities.GetValueOrDefault(p.Id);
+                return new ProductOption(p.Id, p.Code, p.Name, p.PiecesPerCase, cap?.CapacityPerShift, cap?.Unit ?? DefaultUnit(machine.Type));
+            }).ToList();
         var reasons = await db.DowntimeReasons.AsNoTracking().Where(r => r.IsActive).OrderBy(r => r.Category).ThenBy(r => r.Name)
             .Select(r => new ReasonOption(r.Id, r.Name, r.Category)).ToListAsync();
 
@@ -92,14 +99,20 @@ internal sealed class OperatorService : IOperatorService
         var todayClosings = await db.ProductionRecords.CountAsync(r => r.MachineId == machineId && r.ProductionDate == date && !r.IsCancelled);
 
         var productId = start?.ProductId ?? closing?.ProductId;
-        var capacity = productId is null ? null
-            : await db.MachineCapacities.AsNoTracking().FirstOrDefaultAsync(c => c.MachineId == machineId && c.ProductId == productId);
-        var unit = capacity?.Unit ?? DefaultUnit(machine.Type);
+        var capacity = productId is null ? null : capacities.GetValueOrDefault(productId.Value);
+        var unit = closing?.Unit ?? capacity?.Unit ?? DefaultUnit(machine.Type);
+        // Kapanmış vardiya, kapanış anında saklanan kapasiteyle hesaplanır.
+        var capacityPerShift = closing is { CapacityPerShift: > 0 } ? closing.CapacityPerShift : capacity?.CapacityPerShift;
 
-        var downtimeMinutes = shiftDowntimes.Sum(d => d.DurationMinutes(now));
-        var elapsed = (_clock.ToLocal(now) - date.ToDateTime(shift.Start)).TotalMinutes;
-        var efficiency = capacity is null ? null
-            : MachineEfficiency.Calculate(capacity.CapacityPerShift, shift.DurationMinutes,
+        var shiftStart = date.ToDateTime(shift.Start);
+        var shiftStartUtc = _clock.ToUtc(shiftStart);
+        // Önceki vardiyadan süren duruşun bu vardiyaya düşen kısmı da sayılır.
+        var downtimeMinutes = (await db.DowntimeRecords.AsNoTracking()
+                .Where(d => d.MachineId == machineId && !d.IsCancelled && (d.EndedAtUtc == null || d.EndedAtUtc > shiftStartUtc)).ToListAsync())
+            .Sum(d => d.MinutesWithin(shiftStartUtc, now, now));
+        var elapsed = (_clock.ToLocal(now) - shiftStart).TotalMinutes;
+        var efficiency = capacityPerShift is null ? null
+            : MachineEfficiency.Calculate(capacityPerShift.Value, shift.DurationMinutes,
                 closing is null ? elapsed : shift.DurationMinutes, downtimeMinutes, closing?.GoodQuantity);
 
         var state = closing is not null ? MachineState.Closed
@@ -118,7 +131,7 @@ internal sealed class OperatorService : IOperatorService
                 _clock.ToLocal(closing.CreatedAtUtc), closing.OperatorName, CanEdit: true),
             todayStarts, shiftDowntimes.Count + await db.DowntimeRecords.CountAsync(d => d.MachineId == machineId && d.ProductionDate == date
                 && d.ShiftId != shift.Id && !d.IsCancelled), todayClosings,
-            downtimeMinutes, capacity?.CapacityPerShift, efficiency, products, reasons);
+            downtimeMinutes, capacityPerShift, efficiency, products, reasons);
     }
 
     public async Task<OperationResult> StartMachineAsync(MachineStartModel model)
@@ -158,7 +171,7 @@ internal sealed class OperatorService : IOperatorService
         db.MachineStarts.Add(start);
         await db.SaveChangesAsync();
 
-        await LogAsync(actor, AuditAction.MachineStarted, "MachineStart", start.Id,
+        await CompletedAsync(actor, AuditAction.MachineStarted, "MachineStart", start.Id,
             new { Machine = machine.Name, Product = product.Code, Shift = shift.Name, Date = date });
         return OperationResult.Ok();
     }
@@ -203,7 +216,7 @@ internal sealed class OperatorService : IOperatorService
         db.DowntimeRecords.Add(record);
         await db.SaveChangesAsync();
 
-        await LogAsync(actor, AuditAction.DowntimeStarted, "Downtime", record.Id, new { Machine = machine.Name, Reason = reason.Name });
+        await CompletedAsync(actor, AuditAction.DowntimeStarted, "Downtime", record.Id, new { Machine = machine.Name, Reason = reason.Name });
         return OperationResult.Ok();
     }
 
@@ -230,7 +243,7 @@ internal sealed class OperatorService : IOperatorService
         record.End(_clock.UtcNow, model.Cause, model.Resolution);
         await db.SaveChangesAsync();
 
-        await LogAsync(actor, AuditAction.DowntimeEnded, "Downtime", record.Id,
+        await CompletedAsync(actor, AuditAction.DowntimeEnded, "Downtime", record.Id,
             new { Machine = record.Machine.Name, Minutes = Math.Round(record.DurationMinutes(_clock.UtcNow)), record.Cause, record.Resolution });
         return OperationResult.Ok();
     }
@@ -273,6 +286,7 @@ internal sealed class OperatorService : IOperatorService
             ProductId = start.ProductId,
             ShiftId = shift.Id,
             ProductionDate = date,
+            CapacityPerShift = capacity?.CapacityPerShift ?? 0,
             GoodQuantity = model.GoodQuantity,
             ScrapQuantity = model.ScrapQuantity,
             OperatorId = actor.UserId!.Value,
@@ -282,7 +296,7 @@ internal sealed class OperatorService : IOperatorService
         db.ProductionRecords.Add(record);
         await db.SaveChangesAsync();
 
-        await LogAsync(actor, AuditAction.ShiftClosed, "ProductionRecord", record.Id,
+        await CompletedAsync(actor, AuditAction.ShiftClosed, "ProductionRecord", record.Id,
             new { Machine = machine.Name, Product = start.Product.Code, Net = record.GoodQuantity, Scrap = record.ScrapQuantity, Unit = record.Unit, Shift = shift.Name, Date = date });
         return OperationResult.Ok();
     }
@@ -348,6 +362,7 @@ internal sealed class OperatorService : IOperatorService
                 {
                     var capacity = await db.MachineCapacities.FirstOrDefaultAsync(c => c.MachineId == start.MachineId && c.ProductId == product.Id);
                     closing.ProductId = product.Id;
+                    closing.CapacityPerShift = capacity?.CapacityPerShift ?? 0;
                     closing.Unit = capacity?.Unit ?? DefaultUnit(target.Machine.Type);
                 }
 
@@ -390,7 +405,7 @@ internal sealed class OperatorService : IOperatorService
         }
 
         await db.SaveChangesAsync();
-        await LogAsync(actor, AuditAction.Edited, EntityType(model.Kind), model.Id, new { Machine = target.Machine.Name, Before = before, After = after });
+        await CompletedAsync(actor, AuditAction.Edited, EntityType(model.Kind), model.Id, new { Machine = target.Machine.Name, Before = before, After = after });
         return OperationResult.Ok();
     }
 
@@ -429,7 +444,7 @@ internal sealed class OperatorService : IOperatorService
         }
 
         await db.SaveChangesAsync();
-        await LogAsync(actor, AuditAction.Cancelled, EntityType(kind), id, new { Machine = target.Machine.Name, target.OperatorName, target.ProductionDate });
+        await CompletedAsync(actor, AuditAction.Cancelled, EntityType(kind), id, new { Machine = target.Machine.Name, target.OperatorName, target.ProductionDate });
         return OperationResult.Ok();
     }
 
@@ -483,7 +498,7 @@ internal sealed class OperatorService : IOperatorService
 
     internal static CountUnit DefaultUnit(MachineType type) => type switch
     {
-        MachineType.Packing => CountUnit.Case,
+        MachineType.Packing or MachineType.Barcode => CountUnit.Case,
         MachineType.Palletizing => CountUnit.Pallet,
         _ => CountUnit.Piece
     };
@@ -544,6 +559,10 @@ internal sealed class OperatorService : IOperatorService
         return ShiftSchedule.Current(shifts, _clock.LocalNow);
     }
 
-    private Task LogAsync(CurrentUserInfo actor, AuditAction action, string type, long id, object details) =>
-        _audit.LogAsync(new AuditEntry(action, type, id.ToString(), actor.UserId, actor.UserName, details));
+    /// <summary>Başarılı her işlemden sonra: denetim kaydını yazar ve açık panolara haber verir.</summary>
+    private async Task CompletedAsync(CurrentUserInfo actor, AuditAction action, string type, long id, object details)
+    {
+        await _audit.LogAsync(new AuditEntry(action, type, id.ToString(), actor.UserId, actor.UserName, details));
+        _notifier.Notify();
+    }
 }

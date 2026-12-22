@@ -410,6 +410,9 @@
                                 <button type="button" @onclick="() => startModel.ProductId = p.Id"
                                         class="py-4 rounded-xl font-black text-lg border-2 transition-all @(startModel.ProductId == p.Id ? "bg-green-600 border-green-600 text-white shadow-lg scale-105" : "bg-white border-gray-300 text-gray-700 hover:border-green-400")">
                                     @p.Name
+                                    <span class="block text-xs font-semibold mt-1 @(startModel.ProductId == p.Id ? "text-white/80" : "text-gray-500")">
+                                        @(p.CapacityPerShift is { } cap ? $"{Tw.Kg(cap)} {ProductionLabels.Unit(p.Unit)}/vardiya" : "Kapasite girilmemiş")
+                                    </span>
                                 </button>
                             }
                         </div>

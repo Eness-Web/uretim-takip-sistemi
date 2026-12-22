@@ -21,6 +21,12 @@ public class ProductionRecord
     /// <summary>Fabrika saatine göre üretim günü (vardiya başladığı gün).</summary>
     public DateOnly ProductionDate { get; set; }
 
+    /// <summary>
+    /// Kapanış anındaki vardiya kapasitesi (seçilen ürün + makine). Kayıtla birlikte saklanır:
+    /// kapasite sonradan değişirse geçmiş günlerin verimi değişmez.
+    /// </summary>
+    public int CapacityPerShift { get; set; }
+
     public int GoodQuantity { get; set; }
     public int ScrapQuantity { get; set; }
 
@@ -64,6 +70,17 @@ public class DowntimeRecord
     /// <summary>Süre (dakika). Açık duruşta "şu ana kadar" geçen süre.</summary>
     public double DurationMinutes(DateTime nowUtc) =>
         Math.Max(0, ((EndedAtUtc ?? nowUtc) - StartedAtUtc).TotalMinutes);
+
+    /// <summary>
+    /// Duruşun verilen zaman aralığına düşen kısmı (dakika). Vardiyayı aşan duruş her vardiyaya kendi payı kadar yazılır.
+    /// </summary>
+    public double MinutesWithin(DateTime fromUtc, DateTime toUtc, DateTime nowUtc)
+    {
+        var end = EndedAtUtc ?? nowUtc;
+        var from = StartedAtUtc > fromUtc ? StartedAtUtc : fromUtc;
+        var to = end < toUtc ? end : toUtc;
+        return Math.Max(0, (to - from).TotalMinutes);
+    }
 
     /// <summary>Duruşu bitirir. Kural: bitmiş duruş tekrar bitirilemez, bitiş başlangıçtan önce olamaz.</summary>
     public void End(DateTime endedAtUtc, string cause, string resolution)

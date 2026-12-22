@@ -5,7 +5,8 @@ namespace Mes.Application.Production;
 
 // ---- Ortak seçenek listeleri ----
 public sealed record LineOption(int Id, string Name, string Color);
-public sealed record ProductOption(int Id, string Code, string Name, int IdealRatePerHour);
+/// <param name="CapacityPerShift">Seçili makinenin bu üründe vardiya kapasitesi; girilmemişse null.</param>
+public sealed record ProductOption(int Id, string Code, string Name, int PiecesPerCase, int? CapacityPerShift, CountUnit Unit);
 public sealed record MachineOption(int Id, string Name, MachineType Type);
 public sealed record ReasonOption(int Id, string Name, DowntimeCategory Category);
 public sealed record LineMachines(LineOption Line, IReadOnlyList<MachineOption> Machines);
@@ -249,7 +250,7 @@ public sealed record DispatchItem(DateTime SentAtLocal, ReportPeriodType Type, D
 
 // ---- Kapasiteler ----
 public sealed record CapacityItem(int Id, int MachineId, string MachineName, MachineType MachineType, int LineId, string LineName, string Color,
-    int ProductId, string ProductName, int CapacityPerShift, CountUnit Unit);
+    int ProductId, string ProductName, int CapacityPerShift, CountUnit Unit, int PiecesPerCase, int CasesPerPallet);
 
 public sealed class CapacityEditModel
 {

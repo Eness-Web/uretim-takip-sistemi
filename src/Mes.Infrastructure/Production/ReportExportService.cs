@@ -108,7 +108,8 @@ internal sealed class ReportExportService : IReportExportService
             var slice = new ProductionStats.RangeData
             {
                 Lines = data.Lines, Shifts = data.Shifts, Records = records[day].ToList(), Starts = starts[day].ToList(),
-                Downtimes = downtimes[day].ToList(), OpenDowntimes = data.OpenDowntimes, Capacities = data.Capacities,
+                Downtimes = downtimes[day].ToList(), OpenDowntimes = data.OpenDowntimes,
+                DowntimesByMachine = data.DowntimesByMachine, Capacities = data.Capacities,
                 Days = [], NowUtc = data.NowUtc
             };
 
