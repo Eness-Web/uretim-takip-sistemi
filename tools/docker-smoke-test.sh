@@ -12,6 +12,7 @@ password=$(grep '^SEED_ADMIN_PASSWORD=' .env | cut -d= -f2-)
 export_url="$base/reports/export?kind=Overview&from=$(date -d '-10 days' +%F)&to=$(date -d '-1 day' +%F)"
 
 check "http, https'e yönlenir" "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/)" 308
+check "site adı göndermeyen bağlantı (IP ile giriş)" "$(curl -sk -o /dev/null -w '%{http_code}' -H 'Host: localhost' https://127.0.0.1/Account/Login)" 200
 check "girişsiz rapor kapalı" "$(req "$export_url")" 302
 check "giriş sayfası" "$(req "$base/Account/Login")" 200
 token=$(grep -oP 'name="__RequestVerificationToken" value="\K[^"]+' "$body" | head -1)

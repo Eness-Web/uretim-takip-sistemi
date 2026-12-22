@@ -9,6 +9,15 @@ Paket üç parçadan oluşur: `web` (Caddy, HTTPS), `app` (uygulama), `db` (MySQ
 4. `docker compose up -d --build` → tablolar ve sahte veriler ilk açılışta kendiliğinden kurulur.
 5. Kullanıcı adı `yonetici` ile gir (şifre `.env` → `SEED_ADMIN_PASSWORD`), şifreyi panelden değiştir.
 
+## Kurulum (Windows 10/11 Pro, fabrika içi ağ)
+1. Yönetici PowerShell: `wsl --install`, bilgisayarı yeniden başlat.
+2. `winget install -e --id Git.Git` ve `winget install -e --id Docker.DockerDesktop`; Docker Desktop'ı aç, ayarlarından oturum açılınca başlamasını seç.
+3. Repoyu `C:\Mes` klasörüne al ve o klasöre geç.
+4. `& "C:\Program Files\Git\bin\sh.exe" tools/create-env.sh 192.168.1.50` (bu bilgisayarın sabit IP'si; sadece kendisi kullanacaksa IP yazma).
+5. Boş başlamak için ilk açılıştan **önce** `.env` içinde `SEED_FILL_HISTORY=false` yap.
+6. `docker compose up -d --build`, sonra `https://192.168.1.50`. Sertifika uyarısı normaldir (iç ağda herkese açık sertifika alınamaz).
+7. Diğer cihazlar açamıyorsa Windows Güvenlik Duvarı'nda 80 ve 443'e izin ver.
+
 ## E-posta (SMTP)
 Ayar yoksa raporlar kimseye gitmez, `/data/mail` klasörüne yazılır. Gerçek gönderim için `.env` dosyasına `EMAIL_MODE=Smtp`, `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASSWORD` ekle (örnek: `.env.example`), sonra `docker compose up -d`.
 - Resend: `SMTP_HOST=smtp.resend.com`, `SMTP_USER=resend`, `SMTP_PASSWORD` = API anahtarı (yetkisi "Sending access" yeter). `EMAIL_FROM`, Resend'de doğrulanmış alan adından olmalı; alan adı yoksa `onboarding@resend.dev` ile sadece Resend hesabının kendi adresine gönderilebilir. Ücretsiz planda günde 100, ayda 3.000 e-posta.

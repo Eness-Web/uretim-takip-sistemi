@@ -1,4 +1,9 @@
 # HTTPS sertifikasını kendisi alır ve yeniler. SITE_ADDRESS: alan adı (ör. demo.example.com) ya da localhost.
+{
+	# IP adresiyle girilince tarayıcı site adını göndermez; o zaman da bu adresin sertifikası kullanılsın
+	default_sni {$SITE_ADDRESS}
+}
+
 {$SITE_ADDRESS} {
 	encode gzip
 	reverse_proxy app:8080
