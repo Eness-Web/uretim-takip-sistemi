@@ -341,13 +341,21 @@ public class ProductionServiceTests
     [Fact]
     public void Scheduler_DuePeriods_WaitsForSendHourOnMonday()
     {
-        var mondayEarly = ReportScheduler.DuePeriods(new DateTime(2026, 12, 21, 6, 0, 0), sendHour: 7).ToList();
-        var mondayLate = ReportScheduler.DuePeriods(new DateTime(2026, 12, 21, 8, 0, 0), sendHour: 7).ToList();
+        var mondayEarly = ReportScheduler.DuePeriods(new DateTime(2026, 12, 21, 5, 59, 0), sendHour: 6).ToList();
+        var mondayLate = ReportScheduler.DuePeriods(new DateTime(2026, 12, 21, 6, 0, 0), sendHour: 6).ToList();
 
         Assert.DoesNotContain(mondayEarly, p => p.Type == ReportPeriodType.Weekly);
         Assert.Contains(mondayLate, p => p.Type == ReportPeriodType.Weekly && p.Start == new DateOnly(2026, 12, 14));
         Assert.Contains(mondayLate, p => p.Type == ReportPeriodType.Monthly && p.Start == new DateOnly(2026, 11, 1));
     }
+
+    [Theory]
+    [InlineData(5, 50, 601)]  // 06:00:01'de uyanır
+    [InlineData(5, 30, 900)]
+    [InlineData(6, 0, 900)]
+    [InlineData(23, 55, 900)]
+    public void Scheduler_WakesUpExactlyAtSendHour(int hour, int minute, int expectedSeconds) =>
+        Assert.Equal(expectedSeconds, ReportScheduler.NextWait(new DateTime(2026, 12, 21, hour, minute, 0), sendHour: 6).TotalSeconds);
 
     [Fact]
     public void EmailHtml_EncodesUserText()

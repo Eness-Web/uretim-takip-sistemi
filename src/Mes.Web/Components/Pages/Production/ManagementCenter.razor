@@ -247,9 +247,13 @@ else
                     else if (mail.IsLive)
                     {
                         <p class="text-xs font-bold text-green-400">✓ Gerçek gönderim açık — gönderen: @mail.From</p>
-                        <button @onclick="SendTestAsync" disabled="@sending" class="text-xs px-3 py-1 rounded-lg font-bold bg-slate-700 hover:bg-slate-600 text-slate-300 disabled:opacity-50">
-                            Deneme gönder
-                        </button>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <input @bind="testAddress" type="email" maxlength="256" placeholder="ad@example.com" aria-label="Deneme e-postasının gideceği adres"
+                                   class="bg-slate-800 border border-slate-600 text-white px-3 py-1 rounded-lg outline-none text-xs" />
+                            <button @onclick="SendTestAsync" disabled="@sending" class="text-xs px-3 py-1 rounded-lg font-bold bg-slate-700 hover:bg-slate-600 text-slate-300 disabled:opacity-50">
+                                Deneme gönder
+                            </button>
+                        </div>
                     }
                     else
                     {
@@ -507,12 +511,14 @@ else
     /// <summary>Gerçek gönderim kapalıyken "gönderildi" demeyelim.</summary>
     private string SentText(string text) => Mailer.Status.IsLive ? text : "Klasöre yazıldı (gerçek gönderim kapalı)";
 
+    private string testAddress = "";
+
     private async Task SendTestAsync()
     {
         sending = true;
         try
         {
-            Notify(await Mailer.SendTestAsync(), $"Deneme e-postası gönderildi: {Mailer.Status.From}");
+            Notify(await Mailer.SendTestAsync(testAddress), $"Deneme e-postası gönderildi: {testAddress}");
         }
         finally
         {

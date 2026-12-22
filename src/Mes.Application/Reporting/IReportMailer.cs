@@ -34,8 +34,8 @@ public interface IReportMailer
 {
     EmailStatus Status { get; }
 
-    /// <summary>Gönderen adresin kendisine kısa bir deneme e-postası yollar (SMTP ayarını sınamak için). Yetki: production.manage.</summary>
-    Task<OperationResult> SendTestAsync();
+    /// <summary>Verilen adrese kısa bir deneme e-postası yollar (SMTP ayarını sınamak için). Yetki: production.manage.</summary>
+    Task<OperationResult> SendTestAsync(string? to);
 
     /// <summary>Elle gönderim (yönetici paneli). Yetki: production.manage.</summary>
     Task<OperationResult> SendNowAsync(ReportPeriod period);

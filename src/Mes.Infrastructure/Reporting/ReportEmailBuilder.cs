@@ -16,7 +16,7 @@ public sealed class ReportOptions
     public string CompanyName { get; set; } = "Şirket İsmi";
 
     /// <summary>Otomatik raporların gönderileceği yerel saat (Pazartesi haftalık, ayın 1'i aylık).</summary>
-    public int SendHour { get; set; } = 7;
+    public int SendHour { get; set; } = 6;
 
     /// <summary>Zamanlayıcı açık mı? Kapalıysa raporlar sadece elle gönderilir.</summary>
     public bool SchedulerEnabled { get; set; } = true;

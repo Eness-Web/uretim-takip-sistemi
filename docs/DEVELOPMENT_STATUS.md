@@ -55,6 +55,7 @@ _Son güncelleme: 2026-12-22_
   - Geç kapanış: biten vardiyanın kapanışı 1 saat daha girilir ve düzeltilir (`ShiftSchedule.LateClosing`); o vardiyada start olmalı. Start ve duruş geçmiş vardiyaya yazılamaz.
   - Plan satırı haftalık (ayın 4 haftası; 4. hafta ay sonuna kadar) ya da günlüktür ve adet zorunludur. Hattın ay toplamı (haftalık + günlük) aylık hedefi aşamaz; hedef yoksa plan girilmez; hedef planın altına indirilemez.
   - Rapor alıcısı = kullanıcı + e-posta (kurumsal/kişisel). Herkese ayrı e-posta gider; içerik gönderim anındaki role (`reports.view`) ve erişim alanına göre süzülür. Kullanıcısı olmayan eski alıcıya, pasif ya da yetkisi alınmış kullanıcıya gitmez. Bir adres hata verirse diğerleri yine alır.
+  - Otomatik gönderim: Pazartesi 06:00 geçen hafta, ayın 1'i 06:00 geçen ay (`Reporting:SendHour`). Site o saatte kapalıysa açılınca gönderir. Sağlayıcı: Resend (SMTP ile).
   - E-posta düzeni: başlık kartı + hat başına kart (toplam duruş, toplam üretim, en sık nedenler, dönemin planı).
   - Tanklar: görme `tanks.view`, güncelleme `tanks.manage`; Roller ekranından yönetilir.
 - **Yayın paketi (2026-12-22):** `docker-compose.yml` = Caddy (HTTPS) + uygulama + MySQL; kurulum `docs/YAYIN.md`. Yayında migration açılışta uygulanır (`Database:MigrateOnStartup`), çerez anahtarları kalıcı klasörde (`DataProtection:KeysPath`). Şifreleri `tools/create-env.sh` üretir. GitHub Actions (`ci.yml`) her gönderimde testleri çalıştırır ve paketi temiz Linux'ta kurup dener (`tools/docker-smoke-test.sh`). Bu bilgisayarda Docker kurulu değil.
@@ -84,7 +85,7 @@ _Son güncelleme: 2026-12-22_
 - Eski giriş denemesi / güvenlik olayı / oturum kayıtları için saklama (temizleme) politikası henüz yok.
 
 ## Derleme / test
-- `dotnet build Mes.sln`: 0 hata. `dotnet test`: 152/152 başarılı (2026-12-22). Yönetim Merkezi (hedef, plan, alıcı, gönderim) ve geç kapanış, bellekte çalışan geçici bir kopyada tarayıcıyla denendi. Tarayıcıda iki ayrı oturumla (direktör + AMakine5) start → duruş → bitiş → kapanış aynı saniyede panoya yansıdı; mühendis hesabıyla silme denendi. Şifre öneri ekranı tarayıcıda denenmedi.
+- `dotnet build Mes.sln`: 0 hata. `dotnet test`: 156/156 başarılı (2026-12-22). Yönetim Merkezi (hedef, plan, alıcı, gönderim) ve geç kapanış, bellekte çalışan geçici bir kopyada tarayıcıyla denendi. Tarayıcıda iki ayrı oturumla (direktör + AMakine5) start → duruş → bitiş → kapanış aynı saniyede panoya yansıdı; mühendis hesabıyla silme denendi. Şifre öneri ekranı tarayıcıda denenmedi.
 - Tarayıcıda: giriş ekranında demo butonları yok; `AMakine1` panoda sadece A Hattı / Makine 1'i görüyor; `/production/machine/2` "Makine bulunamadı", `/operator?machine=2` erişilemiyor; `/operator` doğrudan Makine 1'e gidiyor; geçmişte "Düzelt" var, "Sil" yok.
 - Vardiya dışı düzeltme yasağı testlerle doğrulandı (tarayıcıda denenmedi).
 

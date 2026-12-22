@@ -11,10 +11,11 @@ Paket üç parçadan oluşur: `web` (Caddy, HTTPS), `app` (uygulama), `db` (MySQ
 
 ## E-posta (SMTP)
 Ayar yoksa raporlar kimseye gitmez, `/data/mail` klasörüne yazılır. Gerçek gönderim için `.env` dosyasına `EMAIL_MODE=Smtp`, `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT=587`, `SMTP_USER`, `SMTP_PASSWORD` ekle (örnek: `.env.example`), sonra `docker compose up -d`.
+- Resend: `SMTP_HOST=smtp.resend.com`, `SMTP_USER=resend`, `SMTP_PASSWORD` = API anahtarı (yetkisi "Sending access" yeter). `EMAIL_FROM`, Resend'de doğrulanmış alan adından olmalı; alan adı yoksa `onboarding@resend.dev` ile sadece Resend hesabının kendi adresine gönderilebilir. Ücretsiz planda günde 100, ayda 3.000 e-posta.
 - Gmail: 2 adımlı doğrulama açık olmalı; şifre olarak hesabın şifresi değil **uygulama şifresi** yazılır (boşluksuz).
 - 465 portu desteklenmez. Yönetim Merkezi → Rapor Alıcıları → "Deneme gönder" ile sına.
 - Geliştirme bilgisayarında: `powershell -ExecutionPolicy Bypass -File tools/smtp-ayarla.ps1` (kapatmak için `-Kapat`).
-- Gönderim açıkken zamanlanmış raporlar da kendiliğinden gider (Pazartesi ve ayın 1'i 07:00'den sonra; kaçırılan son dönem ilk açılışta).
+- Gönderim açıkken zamanlanmış raporlar da kendiliğinden gider (Pazartesi ve ayın 1'i 06:00; kaçırılan son dönem ilk açılışta).
 
 ## Güncelleme
 `git pull` ve `docker compose up -d --build`. Veriler ve oturumlar korunur. Öncesinde yedek al.

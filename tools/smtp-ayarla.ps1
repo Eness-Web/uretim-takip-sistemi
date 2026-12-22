@@ -1,8 +1,9 @@
 ﻿# Geliştirme bilgisayarında e-posta gönderimini ayarlar. Şifre ekranda görünmez ve repoya girmez (user-secrets).
 # Aç:   powershell -ExecutionPolicy Bypass -File tools/smtp-ayarla.ps1
+# Varsayılan sağlayıcı Resend. Başkası için: -Sunucu smtp.gmail.com
 # Kapat: sonuna -Kapat ekleyin (e-postalar yine klasöre yazılır).
 param(
-    [string]$Sunucu = 'smtp.gmail.com',
+    [string]$Sunucu = 'smtp.resend.com',
     [int]$Port = 587,
     [switch]$Kapat
 )
@@ -23,20 +24,25 @@ if ($Kapat) {
     return
 }
 
-$address = (Read-Host 'Gönderen e-posta adresi').Trim()
+$resend = $Sunucu -eq 'smtp.resend.com'
+$question = if ($resend) { 'Gönderen adres (alan adınız yoksa boş bırakın: onboarding@resend.dev)' } else { 'Gönderen e-posta adresi' }
+$address = "$(Read-Host $question)".Trim()
+if ($resend -and -not $address) { $address = 'onboarding@resend.dev' }
 if ($address -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { throw 'Geçerli bir e-posta adresi yazın.' }
 
-$secure = Read-Host 'Uygulama şifresi (yazarken harfler gizlenir)' -AsSecureString
+$label = if ($resend) { 'Resend API anahtarı' } else { 'Uygulama şifresi' }
+$secure = Read-Host "$label (yazarken gizlenir)" -AsSecureString
 $password = (New-Object System.Net.NetworkCredential('', $secure)).Password
-if ($Sunucu -eq 'smtp.gmail.com') { $password = $password -replace '\s', '' } # Google şifreyi boşluklu gösterir
+$password = $password -replace '\s', '' # kopyalarken gelen boşluklar; Google şifreyi zaten boşluklu gösterir
 if (-not $password) { throw 'Şifre boş olamaz.' }
+if ($resend -and $password -notlike 're_*') { throw 'Resend API anahtarı re_ ile başlar.' }
 
 Save-Secret @{
     'Email:Mode' = 'Smtp'
     'Email:From' = $address
     'Email:SmtpHost' = $Sunucu
     'Email:SmtpPort' = "$Port"
-    'Email:SmtpUser' = $address
+    'Email:SmtpUser' = $(if ($resend) { 'resend' } else { $address })
     'Email:SmtpPassword' = $password
 }
 Write-Host 'Kaydedildi. Yönetim Merkezi > Rapor Alıcıları > "Deneme gönder" ile sınayın.'

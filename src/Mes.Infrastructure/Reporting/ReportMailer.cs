@@ -52,7 +52,7 @@ internal sealed class ReportMailer : IReportMailer
 
     public EmailStatus Status => _email.Status;
 
-    public async Task<OperationResult> SendTestAsync()
+    public async Task<OperationResult> SendTestAsync(string? to)
     {
         var actor = await _guard.GetActorAsync();
         if (!await _guard.HasAsync(actor, PermissionKeys.ProductionManage)) return OperationResult.Fail(PermissionGuard.DeniedMessage);
@@ -60,10 +60,12 @@ internal sealed class ReportMailer : IReportMailer
         var status = _email.Status;
         if (!status.IsLive) return OperationResult.Fail("Gerçek gönderim kapalı; önce SMTP ayarlarını girin.");
         if (status.Problem is not null) return OperationResult.Fail(status.Problem);
+        to = to?.Trim() ?? "";
+        if (!System.Net.Mail.MailAddress.TryCreate(to, out var address) || address.Address != to) return OperationResult.Fail("Geçerli bir e-posta adresi yazın.");
 
         try
         {
-            await _email.SendAsync(new EmailMessage([status.From], "Üretim Takip Sistemi — deneme e-postası",
+            await _email.SendAsync(new EmailMessage([to], "Üretim Takip Sistemi — deneme e-postası",
                 "<p>E-posta ayarları çalışıyor. Raporlar bu adresten gönderilecek.</p>"));
         }
         catch (Exception ex) when (ex is System.Net.Mail.SmtpException or IOException or InvalidOperationException)
@@ -71,10 +73,10 @@ internal sealed class ReportMailer : IReportMailer
             _logger.LogError(ex, "Deneme e-postası gönderilemedi");
             return OperationResult.Fail(ex.InnerException is System.Net.Sockets.SocketException
                 ? "SMTP sunucusuna bağlanılamadı. Sunucu adını ve portu kontrol edin."
-                : "SMTP sunucusu e-postayı kabul etmedi. Adresi ve uygulama şifresini kontrol edin.");
+                : "Sunucu e-postayı kabul etmedi. API anahtarını (şifreyi) ve gönderen alan adının doğrulandığını kontrol edin.");
         }
 
-        await _audit.LogAsync(new AuditEntry(AuditAction.ReportSent, "EmailTest", "smtp", actor.UserId, actor.UserName, new { status.From }));
+        await _audit.LogAsync(new AuditEntry(AuditAction.ReportSent, "EmailTest", "smtp", actor.UserId, actor.UserName, new { status.From, To = to }));
         return OperationResult.Ok();
     }
 

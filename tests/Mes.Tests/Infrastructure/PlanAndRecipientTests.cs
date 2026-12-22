@@ -167,17 +167,19 @@ public class PlanAndRecipientTests
     }
 
     [Fact]
-    public async Task TestMail_GoesToTheSender_OnlyWhenRealSendingIsOn()
+    public async Task TestMail_GoesToTheGivenAddress_OnlyWhenRealSendingIsOn()
     {
-        Assert.True((await _bed.Mailer().SendTestAsync()).Succeeded);
-        Assert.Equal(["gonderen@test.local"], Assert.Single(_bed.Email.Sent).To);
+        Assert.False((await _bed.Mailer().SendTestAsync("")).Succeeded);
+        Assert.False((await _bed.Mailer().SendTestAsync("a@test.local, b@test.local")).Succeeded);
+        Assert.True((await _bed.Mailer().SendTestAsync(" deneme@test.local ")).Succeeded);
+        Assert.Equal(["deneme@test.local"], Assert.Single(_bed.Email.Sent).To);
 
-        _bed.Email.FailFor = "gonderen@test.local";
-        Assert.False((await _bed.Mailer().SendTestAsync()).Succeeded);
+        _bed.Email.FailFor = "deneme@test.local";
+        Assert.False((await _bed.Mailer().SendTestAsync("deneme@test.local")).Succeeded);
 
         _bed.Email.FailFor = null;
         _bed.Email.Status = new(false, "gonderen@test.local", null);
-        Assert.False((await _bed.Mailer().SendTestAsync()).Succeeded);
+        Assert.False((await _bed.Mailer().SendTestAsync("deneme@test.local")).Succeeded);
         Assert.Single(_bed.Email.Sent);
     }
 
