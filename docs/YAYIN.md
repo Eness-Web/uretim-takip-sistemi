@@ -13,7 +13,7 @@ Paket üç parçadan oluşur: `web` (Caddy, HTTPS), `app` (uygulama), `db` (MySQ
 1. Yönetici PowerShell: `wsl --install`, bilgisayarı yeniden başlat.
 2. `winget install -e --id Git.Git` ve `winget install -e --id Docker.DockerDesktop`; Docker Desktop'ı aç, ayarlarından oturum açılınca başlamasını seç.
 3. Repoyu `C:\Mes` klasörüne al ve o klasöre geç.
-4. `& "C:\Program Files\Git\bin\sh.exe" tools/create-env.sh 192.168.1.50` (bu bilgisayarın sabit IP'si; sadece kendisi kullanacaksa IP yazma).
+4. `& "C:\Program Files\Git\bin\sh.exe" tools/create-env.sh 192.168.1.50` (bu bilgisayarın sabit IP'si; sadece kendisi kullanacaksa IP yazma: site ağa kapalı kurulur, `https://localhost` ile girilir).
 5. Boş başlamak için ilk açılıştan **önce** `.env` içinde `SEED_FILL_HISTORY=false` yap.
 6. `docker compose up -d --build`, sonra `https://192.168.1.50`. Sertifika uyarısı normaldir (iç ağda herkese açık sertifika alınamaz).
 7. Diğer cihazlar açamıyorsa Windows Güvenlik Duvarı'nda 80 ve 443'e izin ver.

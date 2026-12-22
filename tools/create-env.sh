@@ -16,10 +16,13 @@ secret() {
   printf '%saA1' "$value"
 }
 
+# Adres verilmezse site ağa hiç açılmaz, sadece bu bilgisayardan girilir.
+if [ -n "${1:-}" ]; then bind=0.0.0.0; else bind=127.0.0.1; fi
 umask 077 # dosyayı sadece sahibi okuyabilsin
 db=$(secret); root=$(secret); admin=$(secret); operator=$(secret); test=$(secret)
 cat > .env <<EOF
 SITE_ADDRESS=${1:-localhost}
+BIND_ADDRESS=$bind
 DB_PASSWORD=$db
 DB_ROOT_PASSWORD=$root
 SEED_ADMIN_PASSWORD=$admin
