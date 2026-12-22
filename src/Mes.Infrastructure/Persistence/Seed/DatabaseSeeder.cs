@@ -80,7 +80,14 @@ internal sealed class DatabaseSeeder
         var lines = await _db.Lines.AsNoTracking().Include(l => l.Machines).OrderBy(l => l.SortOrder).ToListAsync();
         var firstLine = lines.FirstOrDefault();
 
-        await EnsureUserAsync(AdminUserName, "Demo Yönetici", _options.AdminPassword, adminRole, PlantWide());
+        // Varsayılan yöneticiyi SADECE sistemde hiç yönetici yoksa oluştur.
+        // Yönetici hesabının adı panelden değiştirildiyse (ör. "yonetici" -> başka ad),
+        // seed aynı şifreyle ikinci bir yönetici hesabı AÇMASIN.
+        if ((await _userManager.GetUsersInRoleAsync(adminRole.Name!)).Count == 0)
+        {
+            await EnsureUserAsync(AdminUserName, "Demo Yönetici", _options.AdminPassword, adminRole, PlantWide());
+        }
+
         await EnsureUserAsync("deneme", "Deneme Kullanıcı", _options.TestUserPassword, shiftLeadRole, PlantWide());
         await EnsureUserAsync("direktor", "Fabrika Direktörü", _options.TestUserPassword, directorRole, PlantWide());
         if (firstLine is not null)
@@ -180,12 +187,14 @@ internal sealed class DatabaseSeeder
     }
 
     /// <summary>
-    /// Kullanıcı yoksa oluşturur. Erişim alanı hiç yoksa verilen alanı atar;
-    /// varsa dokunmaz (yönetici panelden değiştirdiyse seed geri almasın).
+    /// Kullanıcı yoksa oluşturur ve verilen erişim alanını SADECE oluşturma anında atar.
+    /// Kullanıcı zaten varsa erişim alanına hiç dokunmaz: yönetici panelden tüm erişimi
+    /// kaldırdıysa, yeniden başlatınca seed onu geri getirmesin.
     /// </summary>
     private async Task<AppUser?> EnsureUserAsync(string userName, string fullName, string? password, AppRole role, List<UserAccessGrant> grants)
     {
         var user = await _userManager.FindByNameAsync(userName);
+        var created = false;
         if (user is null)
         {
             if (string.IsNullOrWhiteSpace(password))
@@ -207,9 +216,10 @@ internal sealed class DatabaseSeeder
             ThrowIfFailed(await _userManager.CreateAsync(user, password), $"'{userName}' oluşturulamadı");
             ThrowIfFailed(await _userManager.AddToRoleAsync(user, role.Name!), $"'{userName}' role eklenemedi");
             _logger.LogInformation("Örnek kullanıcı oluşturuldu: {UserName}", userName);
+            created = true;
         }
 
-        if (!await _db.UserAccessGrants.AnyAsync(g => g.UserId == user.Id))
+        if (created)
         {
             foreach (var grant in grants)
             {

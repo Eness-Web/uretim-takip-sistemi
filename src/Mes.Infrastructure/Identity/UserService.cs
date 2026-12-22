@@ -110,6 +110,7 @@ internal sealed class UserService : IUserService
         var actor = await _currentUser.GetAsync();
         if (!await HasAsync(actor, PermissionKeys.UsersManage)) return Denied;
         if (string.IsNullOrWhiteSpace(model.Password)) return OperationResult.Fail("Şifre gerekli.");
+        if (!await ActorMayGrantRolesAsync(actor, model.RoleIds)) return CannotEscalate;
 
         // Her işlem kendi scope'unda: Blazor Server'da uzun yaşayan bir UserManager/DbContext
         // eski (önbelleğe alınmış) veriyle çalışmasın.
@@ -147,6 +148,13 @@ internal sealed class UserService : IUserService
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         var user = await userManager.FindByIdAsync(id.ToString());
         if (user is null) return OperationResult.Fail("Kullanıcı bulunamadı.");
+
+        // Sizden daha yetkili bir kullanıcıyı değiştiremez, ona kendinizde olmayan rolleri de atayamazsınız.
+        if (id != actor.UserId &&
+            (!await ActorMayManageTargetAsync(actor, id) || !await ActorMayGrantRolesAsync(actor, model.RoleIds)))
+        {
+            return CannotEscalate;
+        }
 
         var currentRoles = await userManager.GetRolesAsync(user);
         var wantedRoles = await GetRoleNamesAsync(scope, model.RoleIds);
@@ -199,6 +207,8 @@ internal sealed class UserService : IUserService
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         var user = await userManager.FindByIdAsync(id.ToString());
         if (user is null) return OperationResult.Fail("Kullanıcı bulunamadı.");
+        // Sizden daha yetkili bir kullanıcıyı pasife alıp dışarıda bırakamazsınız.
+        if (!await ActorMayManageTargetAsync(actor, id)) return CannotEscalate;
         if (user.IsActive == isActive) return OperationResult.Ok();
 
         user.IsActive = isActive;
@@ -228,6 +238,9 @@ internal sealed class UserService : IUserService
         var user = await userManager.FindByIdAsync(id.ToString());
         if (user is null) return OperationResult.Fail("Kullanıcı bulunamadı.");
 
+        // Sizden daha yetkili bir kullanıcının şifresini sıfırlayıp hesabını ele geçiremezsiniz.
+        if (id != actor.UserId && !await ActorMayManageTargetAsync(actor, id)) return CannotEscalate;
+
         var token = await userManager.GeneratePasswordResetTokenAsync(user);
         var result = await userManager.ResetPasswordAsync(user, token, newPassword);
         if (!result.Succeeded) return ToResult(result);
@@ -250,6 +263,31 @@ internal sealed class UserService : IUserService
 
     private async Task<bool> HasAsync(CurrentUserInfo actor, string permissionKey) =>
         actor.UserId is { } userId && await _permissions.HasPermissionAsync(userId, permissionKey);
+
+    // --- Yetki yükseltme engeli ---
+    // Kural: kullanıcı, kendisinde OLMAYAN yetkileri içeren bir rolü atayamaz ve kendisinden
+    // daha yetkili bir kullanıcıyı (ör. yöneticiyi) değiştiremez/şifresini sıfırlayamaz.
+    // Böylece sadece "users.manage" veya "users.reset-password" olan biri yönetici yapamaz / yöneticiyi ele geçiremez.
+    private static readonly OperationResult CannotEscalate =
+        OperationResult.Fail("Kendinizde olmayan yetkileri içeren bir rol atayamaz ya da sizden daha yetkili bir kullanıcıyı değiştiremezsiniz.");
+
+    private async Task<bool> ActorCoversAsync(CurrentUserInfo actor, IReadOnlySet<string> required)
+    {
+        if (required.Count == 0) return true;
+        if (actor.UserId is not { } actorId) return false;
+        var actorPermissions = await _permissions.GetPermissionsForUserAsync(actorId);
+        return required.IsSubsetOf(actorPermissions);
+    }
+
+    private async Task<bool> ActorMayGrantRolesAsync(CurrentUserInfo actor, IEnumerable<Guid> roleIds)
+    {
+        var ids = roleIds.Distinct().ToList();
+        if (ids.Count == 0) return true;
+        return await ActorCoversAsync(actor, await _permissions.GetPermissionsForRolesAsync(ids));
+    }
+
+    private async Task<bool> ActorMayManageTargetAsync(CurrentUserInfo actor, Guid targetUserId) =>
+        await ActorCoversAsync(actor, await _permissions.GetPermissionsForUserAsync(targetUserId));
 
     private async Task RequireAsync(string permissionKey)
     {

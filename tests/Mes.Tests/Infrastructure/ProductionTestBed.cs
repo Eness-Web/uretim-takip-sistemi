@@ -157,4 +157,10 @@ internal sealed class OnlyPermissions(params string[] keys) : IPermissionService
 {
     public Task<bool> HasPermissionAsync(Guid userId, string permissionKey, CancellationToken ct = default) =>
         Task.FromResult(keys.Contains(permissionKey));
+
+    public Task<IReadOnlySet<string>> GetPermissionsForUserAsync(Guid userId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlySet<string>>(keys.ToHashSet());
+
+    public Task<IReadOnlySet<string>> GetPermissionsForRolesAsync(IReadOnlyCollection<Guid> roleIds, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());
 }

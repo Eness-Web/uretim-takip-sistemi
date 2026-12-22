@@ -3,6 +3,7 @@ using Mes.Application.Authorization;
 using Mes.Application.Common;
 using Mes.Application.Users;
 using Mes.Domain.Auditing;
+using Mes.Domain.Authorization;
 using Mes.Infrastructure.Auditing;
 using Mes.Infrastructure.Identity;
 using Mes.Infrastructure.Persistence;
@@ -182,5 +183,65 @@ public class UserServiceTests
         var log = Assert.Single(Db.AuditLogs, a => a.Action == AuditAction.Updated);
         Assert.Contains("Eski Rol", log.Details);
         Assert.Contains("Yeni Rol", log.Details);
+    }
+
+    // --- Yetki yükseltme engeli (kullanıcı kendinden daha yetkili hesap yapamaz / ele geçiremez) ---
+
+    [Fact]
+    public async Task Create_CannotAssignRoleWithPermissionsActorLacks_IsDenied()
+    {
+        // İşlemi yapanda sadece "kullanıcı yönet" var; rol atama yetkisi (roles.manage) yok.
+        _permissions.UserPermissions[_actorId] = [PermissionKeys.UsersManage];
+        var powerfulRole = await CreateRoleAsync("Yönetici");
+        _permissions.RolePermissions[powerfulRole] = [PermissionKeys.RolesManage];
+
+        var result = await Service.CreateAsync(NewUser(powerfulRole));
+
+        Assert.False(result.Succeeded);
+        Assert.Empty(Db.Users); // yükseltme engellendi, kullanıcı hiç oluşmadı
+    }
+
+    [Fact]
+    public async Task Create_CanAssignRoleWithinActorPermissions_Succeeds()
+    {
+        _permissions.UserPermissions[_actorId] = [PermissionKeys.UsersManage, PermissionKeys.ProductionView];
+        var role = await CreateRoleAsync("İzleyici");
+        _permissions.RolePermissions[role] = [PermissionKeys.ProductionView];
+
+        var result = await Service.CreateAsync(NewUser(role));
+
+        Assert.True(result.Succeeded, string.Join(", ", result.Errors));
+    }
+
+    [Fact]
+    public async Task ResetPassword_CannotTargetMorePrivilegedUser_IsDenied()
+    {
+        // Önce yönetici (tüm yetkiler) güçlü bir kullanıcı oluştursun.
+        await Service.CreateAsync(NewUser());
+        var targetId = (await Service.GetUsersAsync())[0].Id;
+
+        // İşlemi yapan artık kısıtlı; hedef, onda olmayan bir yetkiye sahip.
+        _permissions.UserPermissions[_actorId] = [PermissionKeys.UsersResetPassword];
+        _permissions.UserPermissions[targetId] = [PermissionKeys.RolesManage];
+
+        var result = await Service.ResetPasswordAsync(targetId, "BambaskaSifre789");
+
+        Assert.False(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task Update_CannotRaiseUserToRoleBeyondActor_IsDenied()
+    {
+        await Service.CreateAsync(NewUser());
+        var targetId = (await Service.GetUsersAsync())[0].Id;
+        var powerfulRole = await CreateRoleAsync("Yönetici");
+        _permissions.RolePermissions[powerfulRole] = [PermissionKeys.RolesManage];
+        _permissions.UserPermissions[_actorId] = [PermissionKeys.UsersManage];
+
+        var model = (await Service.GetForEditAsync(targetId))!;
+        model.RoleIds = [powerfulRole];
+        var result = await Service.UpdateAsync(model);
+
+        Assert.False(result.Succeeded);
     }
 }

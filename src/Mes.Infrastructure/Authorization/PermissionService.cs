@@ -26,4 +26,34 @@ internal sealed class PermissionService : IPermissionService
             select rolePermission
         ).AnyAsync(ct);
     }
+
+    public async Task<IReadOnlySet<string>> GetPermissionsForUserAsync(Guid userId, CancellationToken ct = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+
+        var keys = await (
+            from user in db.Users
+            where user.Id == userId && user.IsActive
+            join userRole in db.UserRoles on user.Id equals userRole.UserId
+            join rolePermission in db.RolePermissions on userRole.RoleId equals rolePermission.RoleId
+            select rolePermission.Permission.Key
+        ).Distinct().ToListAsync(ct);
+
+        return keys.ToHashSet();
+    }
+
+    public async Task<IReadOnlySet<string>> GetPermissionsForRolesAsync(IReadOnlyCollection<Guid> roleIds, CancellationToken ct = default)
+    {
+        if (roleIds.Count == 0) return new HashSet<string>();
+
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+
+        var keys = await (
+            from rolePermission in db.RolePermissions
+            where roleIds.Contains(rolePermission.RoleId)
+            select rolePermission.Permission.Key
+        ).Distinct().ToListAsync(ct);
+
+        return keys.ToHashSet();
+    }
 }

@@ -17,6 +17,11 @@ internal sealed class AccountService : IAccountService
     private readonly LoginThrottle _throttle;
     private readonly IUserSessionService _sessions;
 
+    // Olmayan kullanıcıda da doğrulanacak sabit bir "sahte" hash: gerçek doğrulama kadar zaman alsın diye.
+    private static readonly AppUser DummyUser = new();
+    private static readonly string DummyPasswordHash =
+        new PasswordHasher<AppUser>().HashPassword(DummyUser, "T!mingSabiti_0000");
+
     public AccountService(
         AppSignInManager signInManager,
         UserManager<AppUser> userManager,
@@ -46,6 +51,9 @@ internal sealed class AccountService : IAccountService
         var user = await _userManager.FindByNameAsync(userName);
         if (user is null)
         {
+            // Zaman farkını kapat: olmayan kullanıcıda da gerçek bir şifre doğrulaması süresi harcanır.
+            // Aksi halde "hızlı cevap = kullanıcı yok" diye hesabın varlığı sızabilir.
+            _userManager.PasswordHasher.VerifyHashedPassword(DummyUser, DummyPasswordHash, password);
             await FailAsync(null, userName, ip, LoginFailureReason.UnknownUser, "Kullanıcı bulunamadı");
             return LoginResult.InvalidCredentials;
         }
@@ -105,10 +113,15 @@ internal sealed class AccountService : IAccountService
             [new Claim(SessionClaimTypes.SessionId, sessionId.ToString())]);
     }
 
+    // Bilinmeyen kullanıcıda EntityId olarak girilen ad kullanılmaz: EntityId kolonu 100 karakter,
+    // giriş 256 karaktere izin veriyor; uzun ad doğrudan yazılırsa kayıt taşıp 500 verir ve deneme
+    // hiç loglanmaz. Girilen ad zaten UserName alanında (256) ve Details'te tutuluyor.
+    private const string UnknownUserEntityId = "(bilinmeyen)";
+
     private async Task FailAsync(AppUser? user, string attemptedName, string ip, LoginFailureReason reason, string text)
     {
         await _throttle.RecordAsync(attemptedName, user?.Id, ip, reason);
-        await _audit.LogAsync(new AuditEntry(AuditAction.LoginFailed, "User", user?.Id.ToString() ?? attemptedName,
+        await _audit.LogAsync(new AuditEntry(AuditAction.LoginFailed, "User", user?.Id.ToString() ?? UnknownUserEntityId,
             user?.Id, attemptedName, new { Reason = text, Ip = ip }));
     }
 }
