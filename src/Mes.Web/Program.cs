@@ -16,6 +16,12 @@ using System.Net;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Bulut barındırma (Render/Railway/Fly) dinlenecek portu PORT ortam değişkeniyle verir.
+if (Environment.GetEnvironmentVariable("PORT") is { Length: > 0 } listenPort)
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{listenPort}");
+}
+
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
@@ -66,6 +72,12 @@ if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath
 // İstemci IP'si: X-Forwarded-For SADECE ayarda listelenen reverse proxy'lerden kabul edilir.
 // Liste boşsa başlık hiç okunmaz; aksi halde saldırgan sahte başlıkla IP engelini atlatabilirdi.
 var trustedProxies = builder.Configuration.GetSection("Security:TrustedProxies").Get<string[]>() ?? [];
+
+// Bulut demo: TLS'i sonlandıran bir proxy (ör. Render) arkasında çalışıyoruz. Proxy IP'leri sabit
+// olmadığı için belirli proxy listesi veremeyiz; X-Forwarded-Proto'yu kabul ederiz ki uygulama isteğin
+// HTTPS geldiğini bilsin (https yönlendirme döngüsü olmaz, güvenli çerezler doğru çalışır).
+var behindTlsProxy = builder.Configuration.GetValue<bool>("Hosting:BehindProxy");
+
 if (trustedProxies.Length > 0)
 {
     builder.Services.Configure<ForwardedHeadersOptions>(options =>
@@ -82,10 +94,19 @@ if (trustedProxies.Length > 0)
         }
     });
 }
+else if (behindTlsProxy)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.KnownNetworks.Clear();
+        options.KnownProxies.Clear();
+    });
+}
 
 var app = builder.Build();
 
-if (trustedProxies.Length > 0)
+if (trustedProxies.Length > 0 || behindTlsProxy)
 {
     app.UseForwardedHeaders(); // diğer tüm middleware'lerden önce
 }

@@ -1,0 +1,33 @@
+# Render ücretsiz tek-kapsayıcı demo dağıtımı (SQLite).
+# Kullanım: Render panelinde  New +  >  Blueprint  >  bu repoyu seç.
+# Sonra aşağıdaki "sync: false" olan 3 şifreyi panelde gir (repoya yazılmaz).
+services:
+  - type: web
+    name: mes-demo
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    region: frankfurt
+    plan: free
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: Database__Provider
+        value: sqlite
+      - key: ConnectionStrings__MesDb
+        value: Data Source=/data/mes-demo.db
+      - key: Database__MigrateOnStartup
+        value: "true"
+      - key: Hosting__BehindProxy
+        value: "true"
+      - key: DataProtection__KeysPath
+        value: /data/keys
+      - key: Seed__Enabled
+        value: "true"
+      - key: Seed__FillHistory
+        value: "true"
+      - key: Seed__AdminPassword
+        sync: false
+      - key: Seed__OperatorPassword
+        sync: false
+      - key: Seed__TestUserPassword
+        sync: false

@@ -55,5 +55,11 @@ public class MesDbContext : IdentityDbContext<AppUser, AppRole, Guid>
 
         // Bu projedeki tüm IEntityTypeConfiguration sınıflarını bulup uygular.
         builder.ApplyConfigurationsFromAssembly(typeof(MesDbContext).Assembly);
+
+        // SQLite'ta "json" kolon tipi yoktur; AuditLog.Details'i metin olarak sakla (demo dağıtımı).
+        if (Database.IsSqlite())
+        {
+            builder.Entity<AuditLog>().Property(a => a.Details).HasColumnType("TEXT");
+        }
     }
 }

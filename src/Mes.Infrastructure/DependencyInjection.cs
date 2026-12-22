@@ -43,10 +43,22 @@ public static class DependencyInjection
             ?? throw new InvalidOperationException(
                 "'MesDb' bağlantı cümlesi bulunamadı. Geliştirmede dotnet user-secrets ile ayarlanmalı.");
 
+        // Sağlayıcı: varsayılan MySQL (yerel/Docker). Ücretsiz tek-kapsayıcı demo için "sqlite".
+        var provider = configuration.GetValue<string>("Database:Provider") ?? "mysql";
+
         // Factory: Blazor Server bileşenleri ve servisler kısa ömürlü context açabilsin.
         // Identity'nin store'ları hâlâ scoped bir MesDbContext istediği için onu da factory'den üretiyoruz.
         services.AddDbContextFactory<MesDbContext>(options =>
-            options.UseMySql(connectionString, ServerVersion));
+        {
+            if (provider.Equals("sqlite", StringComparison.OrdinalIgnoreCase))
+            {
+                options.UseSqlite(connectionString);
+            }
+            else
+            {
+                options.UseMySql(connectionString, ServerVersion);
+            }
+        });
         services.AddScoped(sp => sp.GetRequiredService<IDbContextFactory<MesDbContext>>().CreateDbContext());
 
         services.TryAddSingleton(TimeProvider.System);

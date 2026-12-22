@@ -6,11 +6,22 @@ namespace Mes.Infrastructure.Persistence.Seed;
 
 public static class SeedExtensions
 {
-    /// <summary>Bekleyen migration'ları uygular: yayında boş veritabanı ilk açılışta tablolarıyla kurulsun.</summary>
+    /// <summary>
+    /// Veritabanı şemasını kurar. MySQL'de bekleyen migration'ları uygular.
+    /// SQLite (ücretsiz demo) migration taşımaz; şema doğrudan modelden oluşturulur (EnsureCreated).
+    /// </summary>
     public static async Task MigrateDatabaseAsync(this IServiceProvider services)
     {
         using var scope = services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<MesDbContext>().Database.MigrateAsync();
+        var db = scope.ServiceProvider.GetRequiredService<MesDbContext>();
+        if (db.Database.IsSqlite())
+        {
+            await db.Database.EnsureCreatedAsync();
+        }
+        else
+        {
+            await db.Database.MigrateAsync();
+        }
     }
 
     /// <summary>
