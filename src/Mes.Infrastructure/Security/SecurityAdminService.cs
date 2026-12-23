@@ -50,11 +50,14 @@ internal sealed class SecurityAdminService : ISecurityAdminService
         await _guard.RequireAsync(PermissionKeys.SecurityView);
         var now = _time.GetUtcNow();
         await using var db = await _dbFactory.CreateDbContextAsync();
+        // LockoutEnd bir DateTimeOffset; SQLite bunu SQL'de karşılaştıramıyor (MySQL çeviriyor).
+        // Null olmayanları çekip "hâlâ kilitli mi?" karşılaştırmasını bellekte yapıyoruz (kilitli hesap sayısı zaten çok az).
         var users = await db.Users.AsNoTracking()
-            .Where(u => u.LockoutEnd != null && u.LockoutEnd > now)
+            .Where(u => u.LockoutEnd != null)
             .Select(u => new { u.Id, u.FullName, u.UserName, u.LockoutEnd })
             .ToListAsync();
-        return users.OrderBy(u => u.LockoutEnd)
+        return users.Where(u => u.LockoutEnd > now)
+            .OrderBy(u => u.LockoutEnd)
             .Select(u => new LockedAccountItem(u.Id, u.FullName, u.UserName ?? "", u.LockoutEnd!.Value.UtcDateTime))
             .ToList();
     }
