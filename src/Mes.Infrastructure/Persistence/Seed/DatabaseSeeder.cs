@@ -25,6 +25,10 @@ internal sealed class DatabaseSeeder
 
     private const string AdminUserName = "yonetici";
 
+    // Portfolyo demosu için herkese açık örnek hesap ve rolü.
+    private const string SampleRoleName = "Demo İzleyici";
+    private const string SampleUserName = "ornek";
+
     // Bu çalıştırmada tabloya İLK KEZ eklenen yetkiler (yeni sürümle gelen yetki).
     private HashSet<string> _newPermissionKeys = [];
     private const string LegacyDemoOperatorName = "operator";
@@ -77,6 +81,14 @@ internal sealed class DatabaseSeeder
             [PermissionKeys.ProductionView, PermissionKeys.ProductionRecord, PermissionKeys.ReportsView, PermissionKeys.UsersView,
              PermissionKeys.TanksView]);
 
+        // Portfolyo demosu için herkese açık örnek hesap: tüm ekranları görür (operatör ve yönetim dahil),
+        // ama silme/geçmişi düzeltme ve kullanıcı/rol/güvenlik/tank/kapasite yönetimi YOK.
+        var sampleRole = await EnsureRoleAsync(SampleRoleName,
+            "Portfolyo demosu için örnek hesap: tüm ekranları görür, kalıcı değişiklik yapmaz (demo).",
+            [PermissionKeys.ProductionView, PermissionKeys.ReportsView, PermissionKeys.TanksView,
+             PermissionKeys.UsersView, PermissionKeys.RolesView, PermissionKeys.SecurityView, PermissionKeys.AuditLogView,
+             PermissionKeys.ProductionRecord, PermissionKeys.ProductionManage, PermissionKeys.SessionNoIdleTimeout]);
+
         var lines = await _db.Lines.AsNoTracking().Include(l => l.Machines).OrderBy(l => l.SortOrder).ToListAsync();
         var firstLine = lines.FirstOrDefault();
 
@@ -88,6 +100,7 @@ internal sealed class DatabaseSeeder
             await EnsureUserAsync(AdminUserName, "Demo Yönetici", _options.AdminPassword, adminRole, PlantWide());
         }
 
+        await EnsureUserAsync(SampleUserName, "Örnek Kullanıcı", _options.SamplePassword, sampleRole, PlantWide());
         await EnsureUserAsync("deneme", "Deneme Kullanıcı", _options.TestUserPassword, shiftLeadRole, PlantWide());
         await EnsureUserAsync("direktor", "Fabrika Direktörü", _options.TestUserPassword, directorRole, PlantWide());
         if (firstLine is not null)

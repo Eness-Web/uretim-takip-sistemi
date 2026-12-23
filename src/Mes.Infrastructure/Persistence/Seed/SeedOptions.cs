@@ -21,4 +21,10 @@ public class SeedOptions
 
     /// <summary>Diğer örnek hesaplar (deneme, hat mühendisi, fabrika direktörü). Şifre user-secrets'ta.</summary>
     public string? TestUserPassword { get; set; }
+
+    /// <summary>
+    /// Portfolyo demosundaki herkese açık "Örnek Kullanıcı" (salt-görüntüleme) hesabının şifresi.
+    /// Herkese açık olduğu için varsayılanı vardır; istenirse Seed:SamplePassword ile değiştirilir.
+    /// </summary>
+    public string SamplePassword { get; set; } = "Ornek12345";
 }
