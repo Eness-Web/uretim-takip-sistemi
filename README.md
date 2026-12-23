@@ -4,6 +4,17 @@ Fabrikadaki makinelerin üretimini, duruşlarını ve verimini takip eden web uy
 
 > Bu bir portföy projesidir. Hat, makine, ürün ve kullanıcı adlarının hepsi uydurmadır, sayılar sahte veridir.
 
+## Canlı demo
+🔗 **https://mes-demo-ve7b.onrender.com**
+
+Demo giriş — her ekranı görür, kalıcı değişiklik yapmaz:
+
+| Kullanıcı adı | Şifre |
+|---|---|
+| `ornek` | `Ornek12345` |
+
+> Ücretsiz sunucuda barındırıldığından ilk açılış ~1 dakika sürebilir (sunucu uykudan uyanır). Tüm veriler sahtedir ve her açılışta sıfırlanır.
+
 ![Yönetici panosu](docs/ekranlar/pano.png)
 
 ## Neler yapıyor
@@ -23,7 +34,7 @@ Fabrikadaki makinelerin üretimini, duruşlarını ve verimini takip eden web uy
 | ![Güvenlik](docs/ekranlar/guvenlik.png) | ![Tanklar](docs/ekranlar/tanklar.png) |
 
 ## Teknolojiler
-.NET 8, C#, Blazor (Interactive Server), Entity Framework Core, MySQL, ASP.NET Core Identity, Tailwind CSS, ClosedXML, xUnit, Docker
+.NET 8, C#, Blazor (Interactive Server), Entity Framework Core, MySQL (canlı demo SQLite), ASP.NET Core Identity, Tailwind CSS, ClosedXML, xUnit, Docker
 
 ## Güvenlik öne çıkanları
 - Şifreler hash'lenir; hatalı denemede hesap kilidi ve IP engeli devrededir.
