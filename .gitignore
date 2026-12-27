@@ -494,7 +494,3 @@ appsettings.Local.json
 
 # Demo e-postaları (Pickup modu) ve uygulama verisi
 App_Data/
-
-# Geliştirme aracı ayarları ve notları (repoya girmez)
-.claude/
-CLAUDE.md
