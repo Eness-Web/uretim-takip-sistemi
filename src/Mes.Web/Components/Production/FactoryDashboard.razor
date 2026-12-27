@@ -50,6 +50,21 @@
                         <p class="text-5xl font-black" style="color:@line.Color">%@Math.Round(eff)</p>
                         <CircleGauge Value="eff" Color="@line.Color" />
                     </div>
+                    @* OEE bileşenleri: büyük yüzde performans; bunlar hedefe ulaşma, kullanılabilirlik ve kalite. *@
+                    <div class="bg-slate-800/40 rounded-lg px-3 py-2 mb-4 space-y-1">
+                        <div class="flex items-center justify-between text-xs" title="Hedefe ulaşma: üretilen ÷ günlük hedef">
+                            <span class="text-slate-500 font-semibold">Hedefe ulaşma</span>
+                            <span class="font-black @Tw.EffText(line.Kpi.TargetAttainment)">@Tw.Pct(line.Kpi.TargetAttainment)</span>
+                        </div>
+                        <div class="flex items-center justify-between text-xs" title="Kullanılabilirlik: (planlı süre − duruş) ÷ planlı süre">
+                            <span class="text-slate-500 font-semibold">Kullanılabilirlik</span>
+                            <span class="font-black @Tw.EffText(line.Kpi.Availability)">@Tw.Pct(line.Kpi.Availability)</span>
+                        </div>
+                        <div class="flex items-center justify-between text-xs" title="Kalite: sağlam ÷ (sağlam + fire)">
+                            <span class="text-slate-500 font-semibold">Kalite</span>
+                            <span class="font-black @Tw.EffText(line.Kpi.Quality)">@Tw.Pct(line.Kpi.Quality)</span>
+                        </div>
+                    </div>
                     <AreaTrend Points="line.Week" Color="@line.Color" />
                     <div class="mt-4 space-y-1.5">
                         @foreach (var m in line.Machines)

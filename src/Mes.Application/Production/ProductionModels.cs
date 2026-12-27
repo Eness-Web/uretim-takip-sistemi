@@ -169,7 +169,7 @@ public sealed record LineDashboard(
 public sealed record DailyDashboard(DateOnly Date, bool IsToday, DateTime GeneratedAtLocal, IReadOnlyList<LineDashboard> Lines);
 
 /// <summary>Hat detay penceresi: seçili gün ve önceki 6 gün, her gün için makine kartları.</summary>
-public sealed record LineDayRow(DateOnly Date, double? Efficiency, IReadOnlyList<MachineStatus> Machines);
+public sealed record LineDayRow(DateOnly Date, double? Efficiency, LineKpi Kpi, IReadOnlyList<MachineStatus> Machines);
 
 public sealed record LineWeekDetail(int LineId, string Name, string Color, DateOnly Date, IReadOnlyList<LineDayRow> Days);
 

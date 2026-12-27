@@ -77,6 +77,7 @@ internal sealed class ProductionDashboardService : IProductionDashboardService
             }
 
             rows.Add(new LineDayRow(day, ProductionStats.LineEfficiency(machines.Select(x => x.Day)),
+                ProductionStats.Kpi(data.Days.Where(d => d.LineId == line.Id && d.Date == day)),
                 machines.Select(x => ProductionStats.Status(x.Machine, x.Day)).ToList()));
         }
 

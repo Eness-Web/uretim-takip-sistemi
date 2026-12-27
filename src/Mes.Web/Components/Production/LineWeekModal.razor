@@ -48,6 +48,12 @@
                                     <span class="text-xs font-bold" style="color:@Color">Seçili Gün</span>
                                 }
                             </div>
+                            @* Günün OEE bileşenleri: hedefe ulaşma, kullanılabilirlik, kalite. *@
+                            <div class="flex flex-wrap gap-2 mb-3 text-xs text-slate-400">
+                                <span class="bg-slate-800 rounded-lg px-2 py-1" title="Hedefe ulaşma: üretilen ÷ günlük hedef">Hedef <b class="@Tw.EffText(row.Kpi.TargetAttainment)">@Tw.Pct(row.Kpi.TargetAttainment)</b></span>
+                                <span class="bg-slate-800 rounded-lg px-2 py-1" title="Kullanılabilirlik: (planlı süre − duruş) ÷ planlı süre">Kullanılab. <b class="@Tw.EffText(row.Kpi.Availability)">@Tw.Pct(row.Kpi.Availability)</b></span>
+                                <span class="bg-slate-800 rounded-lg px-2 py-1" title="Kalite: sağlam ÷ (sağlam + fire)">Kalite <b class="@Tw.EffText(row.Kpi.Quality)">@Tw.Pct(row.Kpi.Quality)</b></span>
+                            </div>
                             <div class="grid gap-3" style="grid-template-columns:repeat(@cols,minmax(0,1fr))">
                                 @foreach (var m in row.Machines)
                                 {

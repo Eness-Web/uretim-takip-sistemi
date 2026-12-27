@@ -60,6 +60,12 @@ internal sealed class ReportEmailBuilder : IReportEmailBuilder
             Figure(sb, "TOPLAM ÜRETİM", line.Kpi.GoodQuantity > 0 ? N(line.Kpi.GoodQuantity) : "—", "#60a5fa", "adet");
             CloseInner(sb);
 
+            OpenInner(sb, "center");
+            Figure(sb, "HEDEFE ULAŞMA", Pct(line.Kpi.TargetAttainment), "#34d399", "üretilen ÷ hedef");
+            Figure(sb, "KULLANILABİLİRLİK", Pct(line.Kpi.Availability), "#60a5fa", "çalışma ÷ planlı süre");
+            Figure(sb, "KALİTE", Pct(line.Kpi.Quality), "#a78bfa", "sağlam ÷ toplam");
+            CloseInner(sb);
+
             if (line.Reasons.Count == 0)
             {
                 OpenInner(sb, "center");
@@ -185,4 +191,6 @@ internal sealed class ReportEmailBuilder : IReportEmailBuilder
     private static string E(string text) => WebUtility.HtmlEncode(text);
 
     private static string N(double value) => Math.Round(value).ToString("N0", Tr);
+
+    private static string Pct(double? ratio) => ratio is { } r ? "%" + Math.Round(r * 100).ToString("0", Tr) : "—";
 }
